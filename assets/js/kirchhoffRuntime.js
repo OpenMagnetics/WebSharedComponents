@@ -451,10 +451,10 @@ export function buildKhConverterSpec(topology, params, point = null) {
                : undefined;
     if (pinL != null) dr.magnetizingInductance = khDim(pinL);
     if (Array.isArray(params.desiredTurnsRatios) && params.desiredTurnsRatios.length) {
-        const t0 = params.desiredTurnsRatios[0];
-        dr.turnsRatios = KH_TURNS_RATIO_AT_INDEX_1.has(topology)
-            ? [{ nominal: 1 }, { nominal: t0 }]
-            : params.desiredTurnsRatios.map(t => ({ nominal: t }));
+        // Every output's typed ratio; the 1:1 demag / second-primary winding leads where the engine
+        // reads the outputs from index 1 (only the first output's ratio used to be forwarded).
+        const typed = params.desiredTurnsRatios.map(t => ({ nominal: t }));
+        dr.turnsRatios = KH_TURNS_RATIO_AT_INDEX_1.has(topology) ? [{ nominal: 1 }, ...typed] : typed;
     }
     // LLC-only explicit tank pins (override Lr/Cr verbatim) — SPEC §3.
     if (params.desiredResonantInductance != null) dr.desiredResonantInductance = params.desiredResonantInductance;
