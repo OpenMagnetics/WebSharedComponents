@@ -126,14 +126,18 @@ export default {
         }
     },
     watch: {
+        // A refresh, not an edit: forceUpdate re-reads the stored value for display. It used to
+        // emit 'update' like a typed value, so every parent took a display refresh for a user
+        // edit; opening a wizard-generated operating point rebuilt its waveforms from their
+        // summary values and dropped the wizard's samples.
         forceUpdate() {
-            if (!isNaN(this.modelValue[this.name])) this.update(this.modelValue[this.name])
+            if (!isNaN(this.modelValue[this.name])) this.update(this.modelValue[this.name], { refresh: true })
         },
         // Switching the unit system re-reads the SI value in the new units.
         activeUnitSystem() {
             this.localData.multiplier = null
             if (this.modelValue[this.name] != null && !isNaN(this.modelValue[this.name])) {
-                this.update(this.modelValue[this.name])
+                this.update(this.modelValue[this.name], { refresh: true })
             }
             this.inputKey += 1
         },
@@ -208,16 +212,20 @@ export default {
             }
             return actualValue
         },
-        update(actualValue) {
+        // refresh: the value is the stored one, re-read for display. It is reported as an edit
+        // only when clamping changed it, because then the stored value really changes.
+        update(actualValue, { refresh = false } = {}) {
             if (this.optional && (actualValue === null || actualValue === undefined
                 || actualValue === '' || Number.isNaN(Number(actualValue)))) {
                 this.localData.scaledValue = null
                 this.errorMessages = ''
                 this.modelValue[this.name] = null
-                this.$emit('update', null, this.name)
+                if (!refresh) this.$emit('update', null, this.name)
                 return
             }
-            actualValue = this.clampValue(Number(actualValue))
+            const requested = Number(actualValue)
+            actualValue = this.clampValue(requested)
+            const report = !refresh || actualValue !== requested
             if (this.displayUnitEntries != null) {
                 const entry = bestEntry(actualValue, this.displayUnitEntries)
                 this.localData.multiplier = entry.value
@@ -225,7 +233,7 @@ export default {
                 const hasError = this.checkErrors()
                 if (!hasError) {
                     this.modelValue[this.name] = actualValue
-                    this.$emit('update', actualValue, this.name)
+                    if (report) this.$emit('update', actualValue, this.name)
                 }
                 return
             }
@@ -245,7 +253,7 @@ export default {
             const hasError = this.checkErrors()
             if (!hasError) {
                 this.modelValue[this.name] = actualValue
-                this.$emit('update', actualValue, this.name)
+                if (report) this.$emit('update', actualValue, this.name)
             }
         },
         changeMultiplier(newMultiplier) {
