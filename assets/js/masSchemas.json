@@ -1,7 +1,7 @@
 {
  "source": {
-  "mas": "280cccadbae23a988ff773dd1ae9c1bb25e7a201",
-  "peas": "aaa71c5c740615f97317bd9b248f001f0eff1ac0"
+  "mas": "1a44c29909d7e3e79fc1d2d26fdeb79d0a4afb7c",
+  "peas": "f05b15d92ed283244ce69bbfb626cf58baf3c191"
  },
  "schemas": [
   {
@@ -2732,6 +2732,9 @@
          },
          {
           "$ref": "#/$defs/magneticDatasheetCableCoreElectrical"
+         },
+         {
+          "$ref": "#/$defs/magneticDatasheetBalunElectrical"
          }
         ]
        }
@@ -3620,6 +3623,162 @@
      },
      "required": [
       "subtype"
+     ],
+     "additionalProperties": false
+    },
+    "magneticDatasheetBalunElectrical": {
+     "title": "MagneticDatasheetBalunElectrical",
+     "description": "Datasheet electrical characteristics of a balun (unbalanced-to-balanced transformer): wire-wound, transmission-line, multilayer-ceramic (LTCC) or thin-film. RF performance is stated per frequency band in bands[], one entry per column or sub-range of the datasheet table. See MAS-RFC 0022.",
+     "type": "object",
+     "properties": {
+      "subtype": {
+       "description": "Discriminator selecting this electrical variant.",
+       "const": "balun"
+      },
+      "name": {
+       "description": "Label of this connection configuration as given in the datasheet. Omit for a part with a single configuration.",
+       "type": "string"
+      },
+      "construction": {
+       "description": "How the balun is built. 'wireWound' = windings on a ferrite core; 'transmissionLine' = coaxial or printed coupled lines (Guanella / Marchand); 'multilayerCeramic' = LTCC or multilayer LC network; 'thinFilm' = thin-film on a substrate or silicon (IPD). Omit unless the sheet states it.",
+       "type": "string",
+       "enum": [
+        "wireWound",
+        "transmissionLine",
+        "multilayerCeramic",
+        "thinFilm"
+       ]
+      },
+      "unbalancedImpedance": {
+       "description": "Nominal unbalanced (single-ended) port impedance, in ohms.",
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "balancedImpedance": {
+       "description": "Nominal balanced port impedance, in ohms, measured differentially across the two balanced terminals (a sheet printing '2 x 50 Ω' states 100).",
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "impedanceRatio": {
+       "description": "Balanced / unbalanced impedance ratio, dimensionless (a '1:4' balun is 4). Only for a sheet that prints the ratio and not the port impedances. Never derived from the two fields above.",
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "bands": {
+       "description": "RF performance per frequency band, as printed.",
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "$ref": "#/$defs/magneticDatasheetBalunBand"
+       }
+      },
+      "powerRatings": {
+       "description": "RF power handling, one entry per printed temperature / signal condition.",
+       "type": "array",
+       "items": {
+        "$ref": "./utils.json#/$defs/rfPowerRating"
+       }
+      },
+      "dcCurrents": {
+       "description": "Maximum DC current per port, when printed (DC-feed / centre-tap baluns).",
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/magneticDatasheetBalunDcCurrent"
+       }
+      },
+      "dcResistances": {
+       "description": "DC resistance per winding or port path, as printed, in ohms.",
+       "type": "array",
+       "items": {
+        "$ref": "./utils.json#/$defs/dimensionWithTolerance"
+       }
+      },
+      "ratedVoltageDC": {
+       "description": "Rated DC voltage, in V.",
+       "type": "number",
+       "minimum": 0
+      },
+      "withstandingVoltageDC": {
+       "description": "DC withstanding (dielectric test) voltage, in V.",
+       "type": "number",
+       "minimum": 0
+      },
+      "insulationResistance": {
+       "description": "Minimum insulation resistance, in ohms.",
+       "type": "number",
+       "minimum": 0
+      },
+      "dcIsolated": {
+       "description": "True when the sheet states there is no DC path between the unbalanced and balanced ports.",
+       "type": "boolean"
+      },
+      "dcFeed": {
+       "description": "True when the sheet names a DC-feed / centre-tap terminal for biasing the balanced side.",
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "subtype"
+     ],
+     "additionalProperties": false
+    },
+    "magneticDatasheetBalunBand": {
+     "title": "MagneticDatasheetBalunBand",
+     "description": "One frequency band of a balun datasheet: the PEAS rfBandBase (frequency edges, insertion loss, return loss, VSWR) plus balun balance and rejection. insertionLoss is stored as printed: the excess loss over the ideal power split, which is how every sheet read for MAS-RFC 0022 prints it. Loss, balance and rejection figures are positive dB; phase balance is in degrees.",
+     "allOf": [
+      {
+       "$ref": "./utils.json#/$defs/rfBandBase"
+      },
+      {
+       "type": "object",
+       "properties": {
+        "amplitudeBalance": {
+         "description": "Amplitude imbalance between the two balanced outputs, in dB (magnitude).",
+         "$ref": "./utils.json#/$defs/dimensionWithTolerance"
+        },
+        "phaseBalance": {
+         "description": "Phase imbalance: deviation of the balanced outputs from 180 degrees, in degrees (magnitude). Degrees as printed: a documented exception to the radian rule (docs/units.md).",
+         "$ref": "./utils.json#/$defs/dimensionWithTolerance"
+        },
+        "commonModeRejection": {
+         "description": "Common-mode rejection ratio (CMRR), in dB.",
+         "$ref": "./utils.json#/$defs/dimensionWithTolerance"
+        },
+        "attenuationPoints": {
+         "description": "Out-of-band attenuation rows of a balun-filter combination.",
+         "type": "array",
+         "items": {
+          "$ref": "./utils.json#/$defs/rfAttenuationPoint"
+         }
+        }
+       }
+      }
+     ],
+     "unevaluatedProperties": false
+    },
+    "magneticDatasheetBalunDcCurrent": {
+     "title": "MagneticDatasheetBalunDcCurrent",
+     "description": "Maximum DC current through one port of a balun.",
+     "type": "object",
+     "properties": {
+      "port": {
+       "description": "Port the current flows through.",
+       "type": "string",
+       "enum": [
+        "unbalanced",
+        "balanced",
+        "centerTap"
+       ]
+      },
+      "current": {
+       "description": "Maximum DC current, in A.",
+       "type": "number",
+       "exclusiveMinimum": 0
+      }
+     },
+     "required": [
+      "port",
+      "current"
      ],
      "additionalProperties": false
     },
@@ -9423,6 +9582,15 @@
     "provenance": {
      "$ref": "https://psma.com/peas/utils.json#/$defs/provenance",
      "$comment": "Alias to the canonical PEAS provenance (the former inline copy was byte-identical)."
+    },
+    "rfBandBase": {
+     "$ref": "https://psma.com/peas/utils.json#/$defs/rfBandBase"
+    },
+    "rfAttenuationPoint": {
+     "$ref": "https://psma.com/peas/utils.json#/$defs/rfAttenuationPoint"
+    },
+    "rfPowerRating": {
+     "$ref": "https://psma.com/peas/utils.json#/$defs/rfPowerRating"
     }
    }
   },
@@ -9986,7 +10154,7 @@
    "$schema": "https://json-schema.org/draft/2020-12/schema",
    "$id": "https://psma.com/peas/peas.json",
    "title": "PEAS",
-   "description": "Power Electronics Agnostic Structure — Universal container for any electronic component. A valid MAS / CAS / SAS / RAS / controller / connector / analog / timeBase / EMAS (relay, switch, protection) / TMAS (thermal management) document is also a valid PEAS.",
+   "description": "Power Electronics Agnostic Structure — Universal container for any electronic component. A valid MAS / CAS / SAS / RAS / controller / connector / analog / timeBase / EMAS (relay, switch, protection) / TMAS (thermal management) / FAS (filter) / RFAS (rf) document is also a valid PEAS.",
    "type": "object",
    "additionalProperties": false,
    "required": [
@@ -10010,6 +10178,9 @@
     },
     "controller": {
      "$comment": "Validated by the top-level oneOf; declared here only so the closed root permits the key."
+    },
+    "filter": {
+     "$ref": "https://psma.com/fas/filter.json"
     },
     "inputs": {
      "description": "Per-component design requirements and operating points. `designRequirements` is ALWAYS required — it is the ideal-simulation seed that the librarian uses to bind a real part and that is retained post-binding as the spec the part met. Its concrete shape is pinned to the discriminator branch (magnetic/capacitor/semiconductor/resistor/controller/connector/analog/timeBase) by the if/then clauses at the bottom of this schema.",
@@ -10063,6 +10234,9 @@
     },
     "resistor": {
      "$comment": "Validated by the top-level oneOf; declared here only so the closed root permits the key."
+    },
+    "rf": {
+     "$ref": "https://psma.com/rfas/rf.json"
     },
     "schemaVersion": {
      "$ref": "https://psma.com/peas/utils.json#/$defs/schemaVersion"
@@ -10264,6 +10438,28 @@
      },
      "required": [
       "thermalManagement"
+     ]
+    },
+    {
+     "description": "Filter part -- EMI power-line filter or signal-line / feedthrough EMI filter -- defined by FAS. The families are discriminated INSIDE the object by a family key (`powerLineFilter` | `signalLineFilter`, the TDAS / SAS pattern), so a new FAS family needs no PEAS edit. RF filters are RFAS (`rf`), simple 3-terminal feedthrough capacitors stay CAS, filtered connectors stay CONAS.",
+     "properties": {
+      "filter": {
+       "$ref": "https://psma.com/fas/filter.json"
+      }
+     },
+     "required": [
+      "filter"
+     ]
+    },
+    {
+     "description": "RF part -- antennas and RF filters -- defined by RFAS. The families are discriminated INSIDE the object by a family key (`antenna` | `rfFilter`; isolators, circulators, couplers and attenuators would join as further keys), so a new RFAS family needs no PEAS edit. EMI line filters are FAS (`filter`), baluns are MAS (`magnetic`, electrical subtype balun).",
+     "properties": {
+      "rf": {
+       "$ref": "https://psma.com/rfas/rf.json"
+      }
+     },
+     "required": [
+      "rf"
      ]
     },
     {
@@ -10609,6 +10805,42 @@
         "properties": {
          "designRequirements": {
           "$ref": "https://psma.com/tmas/inputs/designRequirements.json"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "required": [
+       "filter"
+      ]
+     },
+     "then": {
+      "properties": {
+       "inputs": {
+        "properties": {
+         "designRequirements": {
+          "$ref": "https://psma.com/fas/inputs/designRequirements.json"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "required": [
+       "rf"
+      ]
+     },
+     "then": {
+      "properties": {
+       "inputs": {
+        "properties": {
+         "designRequirements": {
+          "$ref": "https://psma.com/rfas/inputs/designRequirements.json"
          }
         }
        }
@@ -12882,6 +13114,85 @@
      "required": [
       "uri",
       "format"
+     ]
+    },
+    "rfBandBase": {
+     "title": "rfBandBase",
+     "description": "One frequency band (one column) of an RF part's datasheet table. Open base: modules extend it by allOf and seal the composed object with top-level unevaluatedProperties:false. Loss figures are positive dB magnitudes as printed (dB is a documented SI exception, like dBA); a sheet printing 'Return loss < -10 dB' is stored as returnLoss.minimum = 10. dimensionWithTolerance keeps the sheet's min/typ/max columns: minimum = Min., nominal = Typ., maximum = Max.",
+     "type": "object",
+     "properties": {
+      "name": {
+       "description": "Band label as printed (e.g. 'GPS L1', '2.4 GHz band'). Omit when the sheet has one unnamed band.",
+       "type": "string"
+      },
+      "frequency": {
+       "description": "Band edges in Hz: minimum = lower edge, maximum = upper edge. nominal = centre frequency, only when the sheet prints one.",
+       "$ref": "#/$defs/dimensionWithTolerance"
+      },
+      "insertionLoss": {
+       "description": "Insertion loss over the band, in dB (positive).",
+       "$ref": "#/$defs/dimensionWithTolerance"
+      },
+      "returnLoss": {
+       "description": "Return loss over the band, in dB (positive). A sheet that prints VSWR instead uses vswr; do not convert one into the other.",
+       "$ref": "#/$defs/dimensionWithTolerance"
+      },
+      "vswr": {
+       "description": "Voltage standing-wave ratio over the band, dimensionless (>= 1).",
+       "$ref": "#/$defs/dimensionWithTolerance"
+      }
+     },
+     "required": [
+      "frequency"
+     ]
+    },
+    "rfAttenuationPoint": {
+     "title": "rfAttenuationPoint",
+     "description": "One out-of-band attenuation / rejection row: attenuation at a frequency (frequency.nominal) or over a frequency range (frequency.minimum / maximum), in dB (positive).",
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "frequency": {
+       "description": "Frequency or range, in Hz.",
+       "$ref": "#/$defs/dimensionWithTolerance"
+      },
+      "attenuation": {
+       "description": "Attenuation in dB (positive); minimum = guaranteed, nominal = typical.",
+       "$ref": "#/$defs/dimensionWithTolerance"
+      }
+     },
+     "required": [
+      "frequency",
+      "attenuation"
+     ]
+    },
+    "rfPowerRating": {
+     "title": "rfPowerRating",
+     "description": "RF power the part handles, in W. A sheet printing dBm is converted (P = 10^(dBm/10) mW). One entry per printed temperature / signal condition.",
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "power": {
+       "description": "Power in W.",
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "temperature": {
+       "description": "Ambient or base temperature of the rating, in degrees Celsius, when printed.",
+       "type": "number"
+      },
+      "signal": {
+       "description": "Signal the rating applies to. Absent = not stated.",
+       "type": "string",
+       "enum": [
+        "continuousWave",
+        "peak",
+        "average"
+       ]
+      }
+     },
+     "required": [
+      "power"
      ]
     },
     "schemaVersion": {
