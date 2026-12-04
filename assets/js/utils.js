@@ -1374,22 +1374,33 @@ export async function checkAndFixMas(mas, mkf=null) {
             // The caller passes either a task-queue store or the engine itself.
             const engine = typeof mkf.masAutocomplete === 'function' ? await waitForMkf() : mkf;
             await engine.ready;
+            // `mas` may be the live store (WireInfo passes it on mount), so other code can change it while
+            // the engine works. Each answer is written only if the field is still unset and the core is
+            // still the one it was computed from: a bobbin the core advice installed in the meantime used
+            // to be overwritten by this wall-less one, and the wire advice then saw a different window
+            // depending on which finished first (SETTINGSRACE-1, 2026-12-04).
             if (mas.magnetic.core.processedDescription == null) {
-                const coreJson = await engine.calculate_core_data(JSON.stringify(mas.magnetic.core), false);
+                const coreSent = JSON.stringify(mas.magnetic.core);
+                const coreJson = await engine.calculate_core_data(coreSent, false);
                 if (coreJson.startsWith("Exception")) {
                     throw new Error(`MKF could not process the core: ${coreJson}`);
                 }
-                mas.magnetic.core = JSON.parse(coreJson);
+                if (mas.magnetic.core.processedDescription == null && JSON.stringify(mas.magnetic.core) === coreSent) {
+                    mas.magnetic.core = JSON.parse(coreJson);
+                }
             }
             if (mas.magnetic.coil.bobbin == null || mas.magnetic.coil.bobbin == "Dummy") {
                 // The bobbin mas_autocomplete builds for a "Dummy" one: the core's winding window with
                 // no walls (Bobbin::create_quick_bobbin(core, nullDimensions = true); the web never
                 // asks for synthesised pins).
-                const bobbinJson = await engine.create_simple_bobbin_from_core_with_custom_thickness(JSON.stringify(mas.magnetic.core), 0);
+                const coreSent = JSON.stringify(mas.magnetic.core);
+                const bobbinJson = await engine.create_simple_bobbin_from_core_with_custom_thickness(coreSent, 0);
                 if (bobbinJson.startsWith("Exception")) {
                     throw new Error(`MKF could not build a bobbin for the core: ${bobbinJson}`);
                 }
-                mas.magnetic.coil.bobbin = JSON.parse(bobbinJson);
+                if ((mas.magnetic.coil.bobbin == null || mas.magnetic.coil.bobbin == "Dummy") && JSON.stringify(mas.magnetic.core) === coreSent) {
+                    mas.magnetic.coil.bobbin = JSON.parse(bobbinJson);
+                }
             }
             return mas;
         }
