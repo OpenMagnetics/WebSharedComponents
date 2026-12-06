@@ -25,6 +25,10 @@ export const PLOT_MODES = {
     // alongside the inter-layer links and dragbacks. Only meaningful with real winding on,
     // so it is offered only then (see effectiveAvailablePlotModes).
     CONNECTIONS_YZ: 'connections_yz',
+    // The flux density inside the core, cell by cell, at the peak of the period (MKF plot_core_flux_density, PEAK),
+    // and each cell's core losses per volume (VOLUMETRIC_LOSSES). Design-flow P10; need an operating point.
+    CORE_FLUX_DENSITY: 'core_flux_density',
+    CORE_LOSS_DENSITY: 'core_loss_density',
 };
 
 // Human-readable labels for plot modes
@@ -34,6 +38,8 @@ const PLOT_MODE_LABELS = {
     [PLOT_MODES.ELECTRIC_FIELD]: 'E Field',
     [PLOT_MODES.TEMPERATURE_FIELD]: 'Temperature',
     [PLOT_MODES.WIRES_LOSSES]: 'Wire Losses',
+    [PLOT_MODES.CORE_FLUX_DENSITY]: 'B in core',
+    [PLOT_MODES.CORE_LOSS_DENSITY]: 'Core loss density',
     [PLOT_MODES.COLORED_BY_WINDING]: 'By Winding',
     [PLOT_MODES.COLORED_BY_PARALLEL]: 'By Parallel',
     [PLOT_MODES.COLORED_BY_TURN]: 'By Turn',
@@ -859,6 +865,31 @@ export default {
                 this.tryingToPlot = false;
             }
         },
+        // The core's own cell map (design-flow P10): flux density at the peak, or core loss density. MKF draws the core
+        // only, with its colour bar; an "Exception: ..." answer is shown as the reason (processSvgResult).
+        async calculateCoreMapPlot(view) {
+            if (this.modelValue.magnetic == null) {
+                this.posting = false;
+                this.tryingToPlot = false;
+                return;
+            }
+            const operatingPoint = this.modelValue.inputs?.operatingPoints?.[this.operatingPointIndex];
+            if (operatingPoint == null) {
+                this.handlePlotError(`The core map needs operating point ${this.operatingPointIndex + 1}, which the design has not got`);
+                return;
+            }
+            const mkf = await waitForMkf();
+            if (typeof mkf.plot_core_flux_density !== 'function') {
+                this.handlePlotError('This engine cannot draw the core map (plot_core_flux_density): it needs a newer engine');
+                return;
+            }
+            try {
+                const result = await mkf.plot_core_flux_density(JSON.stringify(this.modelValue.magnetic), JSON.stringify(operatingPoint), view);
+                this.processSvgResult(result);
+            } catch (error) {
+                this.handlePlotError(error?.message ?? String(error));
+            }
+        },
         // Placeholder for turns colored by winding - TBD in WASM
         calculateColoredByWindingPlot() {
             if (this.modelValue.magnetic == null) {
@@ -987,6 +1018,12 @@ export default {
                     break;
                 case PLOT_MODES.WIRES_LOSSES:
                     this.calculateWiresLossesPlot();
+                    break;
+                case PLOT_MODES.CORE_FLUX_DENSITY:
+                    this.calculateCoreMapPlot('PEAK');
+                    break;
+                case PLOT_MODES.CORE_LOSS_DENSITY:
+                    this.calculateCoreMapPlot('VOLUMETRIC_LOSSES');
                     break;
                 case PLOT_MODES.COLORED_BY_WINDING:
                     this.calculateColoredByWindingPlot();
