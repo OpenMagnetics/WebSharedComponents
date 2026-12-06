@@ -1,6 +1,6 @@
 {
  "source": {
-  "mas": "1a44c29909d7e3e79fc1d2d26fdeb79d0a4afb7c",
+  "mas": "032ba32cdb7f797c343b62cda7b1ec1156882dbe",
   "peas": "f05b15d92ed283244ce69bbfb626cf58baf3c191"
  },
  "schemas": [
@@ -7825,6 +7825,10 @@
        "type": "string"
       }
      ]
+    },
+    "provenance": {
+     "description": "Where this record's values come from, per field: the document, its URL and retrieval date, and how far the values were checked against it. Optional; a value without an entry here has no stated source.",
+     "$ref": "../../utils.json#/$defs/provenance"
     }
    },
    "required": [
