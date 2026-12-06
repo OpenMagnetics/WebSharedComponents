@@ -62,6 +62,12 @@ function extractSvgDimension(svgHtml, dimension) {
 export default {
     emits: ["zoomIn", "zoomOut", "plotModeChange", "swapIncludeFringing", "errorInImage"],
     props: {
+        // Draw the whole cross-section (the -x half too) even with ideal winding (MKF painterWholeSection, design-flow
+        // P8). The bench asks for it; elsewhere the half section stays. An engine without the setting draws the half.
+        wholeSection: {
+            type: Boolean,
+            default: false,
+        },
         modelValue: {
             type: Object,
             required: true,
@@ -577,6 +583,7 @@ export default {
                     // for the whole app, so the 2D and 3D views never disagree about what
                     // they are drawing. Tool menu > Settings > Display > Real winding.
                     settings.coilUseRealWindingGeometry = this.realWinding;
+                    settings.painterWholeSection = this.wholeSection;
                 });
                 // plot_turns draws core + bobbin + turns and stops there — it never draws how
                 // the turns are CONNECTED. With real winding on that is exactly what is being
@@ -610,6 +617,7 @@ export default {
                     settings.painterColorCopper = this.copperColor;
                     settings.painterDrawSpacer = this.drawSpacer;
                     settings.coilUseRealWindingGeometry = this.realWinding;
+                    settings.painterWholeSection = this.wholeSection;
                 });
                 const result = await mkf.plot_magnetic(JSON.stringify(this.modelValue.magnetic), 'YZ');
                 this.processSvgResult(result);
@@ -648,6 +656,7 @@ export default {
                     // for the whole app, so the 2D and 3D views never disagree about what
                     // they are drawing. Tool menu > Settings > Display > Real winding.
                     settings.coilUseRealWindingGeometry = this.realWinding;
+                    settings.painterWholeSection = this.wholeSection;
                 });
 
                 const result = await mkf.plot_magnetic_field(
@@ -689,6 +698,7 @@ export default {
                     // for the whole app, so the 2D and 3D views never disagree about what
                     // they are drawing. Tool menu > Settings > Display > Real winding.
                     settings.coilUseRealWindingGeometry = this.realWinding;
+                    settings.painterWholeSection = this.wholeSection;
                 });
 
                 const result = await mkf.plot_electric_field(
@@ -791,6 +801,7 @@ export default {
                     // for the whole app, so the 2D and 3D views never disagree about what
                     // they are drawing. Tool menu > Settings > Display > Real winding.
                     settings.coilUseRealWindingGeometry = this.realWinding;
+                    settings.painterWholeSection = this.wholeSection;
                 });
                 // Ensure color values are plain strings (not reactive objects)
                 const textColorStr = String(this.textColor || 'var(--p-white)');
@@ -851,6 +862,7 @@ export default {
                     // for the whole app, so the 2D and 3D views never disagree about what
                     // they are drawing. Tool menu > Settings > Display > Real winding.
                     settings.coilUseRealWindingGeometry = this.realWinding;
+                    settings.painterWholeSection = this.wholeSection;
                 });
 
                 const result = await mkf.plot_wire_losses(
@@ -879,6 +891,9 @@ export default {
                 return;
             }
             const mkf = await waitForMkf();
+            await updateEngineSettings(mkf, (settings) => {
+                settings.painterWholeSection = this.wholeSection;
+            });
             if (typeof mkf.plot_core_flux_density !== 'function') {
                 this.handlePlotError('This engine cannot draw the core map (plot_core_flux_density): it needs a newer engine');
                 return;
