@@ -212,6 +212,19 @@ export default {
             }
             return actualValue
         },
+        // Shows zero without touching the stored value (see update's refresh of a sub-resolution value).
+        showZero() {
+            this.errorMessages = ''
+            if (this.displayUnitEntries != null) {
+                const entry = bestEntry(0, this.displayUnitEntries)
+                this.localData.multiplier = entry.value
+                this.localData.scaledValue = removeTrailingZeroes(toDisplay(0, entry), this.numberDecimals)
+                return
+            }
+            this.localData.scaledValue = 0
+            if (this.defaultZeroUnit != null) this.localData.multiplier = this.defaultZeroUnit
+            else if (this.localData.multiplier == null) this.localData.multiplier = 1
+        },
         // refresh: the value is the stored one, re-read for display. It is reported as an edit
         // only when clamping changed it, because then the stored value really changes.
         update(actualValue, { refresh = false } = {}) {
@@ -224,6 +237,13 @@ export default {
                 return
             }
             const requested = Number(actualValue)
+            // A signed stored value smaller than the field's resolution (e.g. a zero-mean waveform's offset,
+            // -1e-14 V) is zero to this field: re-reading it shows 0 and writes nothing. Clamping it to
+            // -min would report an edit the user never made.
+            if (refresh && this.allowNegative && this.min != null && requested !== 0 && Math.abs(requested) < this.min) {
+                this.showZero()
+                return
+            }
             actualValue = this.clampValue(requested)
             const report = !refresh || actualValue !== requested
             if (this.displayUnitEntries != null) {
