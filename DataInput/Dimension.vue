@@ -5,8 +5,12 @@ import DimensionUnit from './DimensionUnit.vue'
 import InputNumber from './DecimalInputNumber.js'
 </script>
 <script>
+import { ADAPTIVE_NUMBER_STEPS, adaptiveNumberStep } from '../assets/js/numberSteps.js'
+
 export default {
     components: { InputNumber },
+    // The +/- step follows the value's size when the host app asks for it (numberSteps.js).
+    inject: { adaptiveNumberSteps: { from: ADAPTIVE_NUMBER_STEPS, default: false } },
     emits: ['update'],
     props: {
         // --- Binding ---
@@ -148,6 +152,9 @@ export default {
         },
         displayUnitEntries() {
             return displayEntries(this.unit)
+        },
+        numberStep() {
+            return this.adaptiveNumberSteps ? adaptiveNumberStep(this.displayValue, this.numberDecimals) : 1
         },
         displayValue() {
             if (this.localData.scaledValue == null) return null
@@ -388,6 +395,7 @@ export default {
                     :allow-empty="optional"
                     :placeholder="optional ? '—' : undefined"
                     :show-buttons="showButtons"
+                    :step="numberStep"
                     button-layout="stacked"
                     :class="['dim-input', unit == null && altUnit == null ? 'dim-input-full' : 'dim-input-with-unit', showButtons ? '' : 'dim-input-no-buttons']"
                 />
