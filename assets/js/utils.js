@@ -1673,9 +1673,20 @@ export function base64ToArrayBuffer(base64) {
 // windings by name (construction partialWindings, turns, bobbin connections), so a
 // rename must be propagated instead of leaving dangling references behind.
 export function renameWinding(mas, windingIndex, newName) {
-    const functionalDescription = mas?.magnetic?.coil?.functionalDescription || [];
-    if (windingIndex < 0 || windingIndex >= functionalDescription.length || newName == null || newName === '') {
-        return;
+    const functionalDescription = mas?.magnetic?.coil?.functionalDescription;
+    if (!Array.isArray(functionalDescription)) {
+        throw new Error('renameWinding: the magnetic has no coil functionalDescription');
+    }
+    if (!Number.isInteger(windingIndex) || windingIndex < 0 || windingIndex >= functionalDescription.length) {
+        throw new Error(`renameWinding: winding index ${windingIndex} is out of range (the coil has ${functionalDescription.length} windings)`);
+    }
+    if (typeof newName !== 'string' || newName.trim() === '') {
+        throw new Error('renameWinding: the new winding name is empty');
+    }
+    // Windings are referenced by name (sections, layers, turns, connections), so two windings with one
+    // name cannot be told apart.
+    if (functionalDescription.some((winding, index) => index !== windingIndex && winding.name === newName)) {
+        throw new Error(`renameWinding: another winding is already named "${newName}"`);
     }
     const oldName = functionalDescription[windingIndex].name;
     functionalDescription[windingIndex].name = newName;
