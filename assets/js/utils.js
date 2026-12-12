@@ -1290,7 +1290,7 @@ export async function checkAndFixMas(mas, mkf=null) {
         for (let i = 0; i < numberWindings; i++) {
             if (mas.magnetic.coil.functionalDescription.length <= i) {
                 const dummyWinding = {
-                    name: toTitleCase(Defaults.isolationSideOrdered[i]),
+                    name: `Winding ${i + 1}`,
                     numberTurns: 1,
                     numberParallels: 1,
                     isolationSide: Defaults.isolationSideOrdered[i].toLowerCase(),
