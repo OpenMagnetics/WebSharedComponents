@@ -286,10 +286,9 @@ export function isString(x) {
 }
 
 export function roundWithDecimals(value, precision, trunc=false) {
-    if (trunc)
-        return Math.trunc(value / precision) * precision;
-    else
-        return Math.round(value / precision) * precision;
+    const steps = trunc ? Math.trunc(value / precision) : Math.round(value / precision);
+    // Multiplying back leaves floating-point leftovers (2417 * 0.001 = 2.4170000000000003), which were printed.
+    return Number((steps * precision).toPrecision(15));
 }
 
 export function roundValue(chart, datasetIndex, index, value, xPrecision, yPrecision) {
