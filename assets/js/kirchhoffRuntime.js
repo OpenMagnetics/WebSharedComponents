@@ -19,6 +19,7 @@
 // existing `result.startsWith('Exception')` check throws loudly instead of silently faking a result.
 
 import * as Comlink from 'comlink';
+import { windingNamesFromEngine } from './windingNames.js';
 
 let kh = null;
 let khProxy = null;
@@ -1132,18 +1133,24 @@ async function legacyConverterCall(workerProxy, name, args) {
         // processed and downstream MKF advisers all assume waveform span == 1/frequency; tiling
         // here once corrupted the adviser's physics). The wizard's Periods knob is display-only
         // and is applied in the chart layer (ConverterWizardBase tiles the plotted arrays).
-        const fullExcitations = khFullExcitations(out);
-        return { ...op, name: point.name, ...(fullExcitations ? { excitationsPerWinding: fullExcitations } : {}) };
+        const excitations = khFullExcitations(out) ?? op.excitationsPerWinding;
+        if (!Array.isArray(excitations)) throw new Error(`webKirchhoff: ${topology} returned no excitations for ${point.name}`);
+        const names = windingNamesFromEngine(excitations.map((excitation) => excitation.name));
+        return { ...op, name: point.name,
+            excitationsPerWinding: excitations.map((excitation, index) => ({ ...excitation, name: names[index] })) };
     });
 
     // Diagnostics: the first point's envelope (the shape every wizard reads), plus every point's own
     // envelope under inputVoltagePoints for the diagnostics card.
+    // windingNames: the envelope's windings carry no names, so the card gets the design's (ABT #3580).
+    const windingNames = reshaped.operatingPoints[0].excitationsPerWinding.map((excitation) => excitation.name);
     const diag = first.diagnostics == null ? null : {
         ...first.diagnostics,
+        windingNames,
         inputVoltagePoints: runs.points.map(({ point, out }) => ({
             name: point.name,
             inputVoltage: point.value,
-            diagnostics: out.diagnostics ?? null,
+            diagnostics: out.diagnostics == null ? null : { ...out.diagnostics, windingNames },
         })),
     };
     reshaped.diagnostics = diag;               // generic handle
