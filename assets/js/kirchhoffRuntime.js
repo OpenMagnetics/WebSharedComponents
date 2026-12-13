@@ -20,6 +20,7 @@
 
 import * as Comlink from 'comlink';
 import { windingNamesFromEngine } from './windingNames.js';
+import { createEngineErrorRegistry } from './engineErrorEnvelope.js';
 
 let kh = null;
 let khProxy = null;
@@ -1231,33 +1232,10 @@ export function terminateKirchhoffWorker() {
     }
 }
 
-// Kirchhoff reports a refusal as "Exception: " followed by one JSON envelope,
-// {"error":{"code","codeNumber","message","data"}} (Kirchhoff src/ApiError.hpp). The legacy contract the wizards
-// and stores read is "Exception: <text for people>", so every engine result is normalised here, once, to that
-// text; the structured error is kept beside the exact string this function produced, for callers that act on it
-// (khEngineErrorFor). They decide on error.code, never on the message, which Kirchhoff may reword freely.
-// The runtime's own refusals (watchdog, unmapped functions) are plain text and pass through unchanged.
-const KH_ENGINE_ERRORS_KEPT = 32;
-const khEngineErrors = new Map();   // legacy "Exception: <message>" string -> {code, codeNumber, message, data}
-
-function khLegacyEngineResult(raw) {
-    if (typeof raw !== 'string' || !raw.startsWith('Exception: {')) return raw;
-    let envelope;
-    try {
-        envelope = JSON.parse(raw.slice('Exception: '.length));
-    } catch (e) {
-        throw new Error(`webKirchhoff returned a malformed error envelope (${e.message}): ${raw.slice(0, 200)}`);
-    }
-    const error = envelope?.error;
-    if (!error || typeof error.code !== 'string' || typeof error.message !== 'string') {
-        throw new Error(`webKirchhoff returned an error envelope without code and message: ${raw.slice(0, 200)}`);
-    }
-    const legacy = `Exception: ${error.message}`;
-    khEngineErrors.delete(legacy);
-    khEngineErrors.set(legacy, { code: error.code, codeNumber: error.codeNumber, message: error.message, data: error.data || {} });
-    while (khEngineErrors.size > KH_ENGINE_ERRORS_KEPT) khEngineErrors.delete(khEngineErrors.keys().next().value);
-    return legacy;
-}
+// Kirchhoff reports a refusal as one JSON envelope (src/ApiError.hpp); engineErrorEnvelope.js turns it into the legacy
+// "Exception: <text>" and keeps its code and data for khEngineErrorFor. The runtime's own refusals (watchdog, unmapped
+// functions) are plain text and pass through unchanged.
+const khEngineErrors = createEngineErrorRegistry('webKirchhoff');
 
 /**
  * The structured Kirchhoff error behind an "Exception: ..." string this runtime returned (or an Error whose
@@ -1265,14 +1243,12 @@ function khLegacyEngineResult(raw) {
  * @returns {{code: string, codeNumber: number, message: string, data: Object}|null}
  */
 export function khEngineErrorFor(messageOrError) {
-    const text = typeof messageOrError === 'string' ? messageOrError : messageOrError?.message;
-    if (typeof text !== 'string') return null;
-    return khEngineErrors.get(text) || null;
+    return khEngineErrors.errorFor(messageOrError);
 }
 
 function createKirchhoffProxy(rawWorkerProxy) {
     const workerProxy = {
-        callMethod: async (...args) => khLegacyEngineResult(await rawWorkerProxy.callMethod(...args)),
+        callMethod: async (...args) => khEngineErrors.toLegacyResult(await rawWorkerProxy.callMethod(...args)),
     };
     return new Proxy({}, {
         get(target, prop) {

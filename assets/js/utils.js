@@ -667,6 +667,12 @@ export function guessBasicGappingParameters(core, scale=1) {
     return {gapType, gapLength, numberGaps}
 }
 
+// The magnetizing inductance of one entry of a design's outputs: MKF writes it under `inductance`; documents from before
+// that schema change hold it at the top level. Null when the entry has none.
+export function magnetizingInductanceOutputOf(output) {
+    return output?.inductance?.magnetizingInductance ?? output?.magnetizingInductance ?? null;
+}
+
 export function processCoreTexts(data) {
     const localTexts = {
         coreDescription: null,
@@ -715,7 +721,6 @@ export function processCoreTexts(data) {
     if (data.magnetic.manufacturerInfo == null) {
         return null;
     }
-    const numberTurnsPrimary = data.magnetic.coil.functionalDescription[0].numberTurns;
     {
         let materialName;
         // A material list ([drum, magnetic-epoxy shell] on a semi-shielded drum) names the core's own
@@ -745,9 +750,11 @@ export function processCoreTexts(data) {
             localTexts.coreDescription += `, with a distributed gap of ${removeTrailingZeroes(data.magnetic.core.functionalDescription.gapping[0].length * 1000, 5)} mm.`
         }
     }
-    if (data.outputs != null)
+    // A design that was not calculated yet has an empty outputs.
+    const firstMagnetizingInductance = magnetizingInductanceOutputOf(data.outputs?.[0]);
+    if (firstMagnetizingInductance != null)
     {
-        const aux = formatUnit(1 / data.outputs[0].magnetizingInductance.coreReluctance / numberTurnsPrimary, "H/turn");
+        const aux = formatUnit(1 / firstMagnetizingInductance.coreReluctance, "H/turn²");
         localTexts.coreMaterial = `It has a permeance (AL value) of ${removeTrailingZeroes(aux.label, 1)} ${aux.unit}.`
     }
     if ('temp' in data.magnetic.core) {
@@ -821,7 +828,7 @@ export function processCoreTexts(data) {
             localTexts.coreMaterialManufacturerMaterialDatasheetTable.value = data.magnetic.core.functionalDescription.material.manufacturerInfo.datasheetUrl;
         }
     }
-    if (data.outputs != null) {
+    if (data.outputs?.length > 0) {
         localTexts.numberTurns = `Using ${removeTrailingZeroes(data.magnetic.coil.functionalDescription[0].numberTurns)} turns will produce a magnetic with the following estimated output per operating point:`
     }
     {
@@ -867,9 +874,10 @@ export function processCoreTexts(data) {
         localTexts.windingLossesTable.push({text: null, value: null});
         if (data.outputs != null && operatingPointIndex < data.outputs.length) {
 
-            if (data.outputs[operatingPointIndex].magnetizingInductance != null)
+            const magnetizingInductance = magnetizingInductanceOutputOf(data.outputs[operatingPointIndex]);
+            if (magnetizingInductance != null)
             {
-                const aux = formatInductance(data.outputs[operatingPointIndex].magnetizingInductance.magnetizingInductance.nominal);
+                const aux = formatInductance(magnetizingInductance.magnetizingInductance.nominal);
                 localTexts.magnetizingInductanceTable[operatingPointIndex].text = 'Mag. Ind.';
                 localTexts.magnetizingInductanceTable[operatingPointIndex].value = `${removeTrailingZeroes(aux.label, 1)} ${aux.unit}`;
             }
