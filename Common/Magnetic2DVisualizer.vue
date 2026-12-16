@@ -1,6 +1,7 @@
 <script>
 // Warnings and errors go to the host's log when it has one (notices.js).
 import { reportNotice, noticesShownInline } from '../assets/js/notices.js'
+import { describeFailure } from '../assets/js/noticeText.js'
 import { waitForMkf, updateEngineSettings } from '../assets/js/mkfRuntime.js';
 import { sanitizeSvg } from '../assets/js/sanitize.js';
 
@@ -173,6 +174,13 @@ export default {
             type: Boolean,
             default: true,
         },
+        // The host withholds the temperature plot for a reason it states itself (the builder: MKF
+        // refuses the design's copy of its core material). The engine is not called; the plot area
+        // shows the host's `temperature-withheld` slot instead.
+        temperaturePlotWithheld: {
+            type: Boolean,
+            default: false,
+        },
     },
     data() {
         const initialMode = (!this.enableTemperaturePlot && this.plotModeInit === PLOT_MODES.TEMPERATURE_FIELD)
@@ -199,6 +207,9 @@ export default {
             // null, or { checkWarning } of the call that was held back.
             pendingModelChange: null,
             errorMessage: "",
+            // Why the temperature plot failed, shown in the plot area whether or not the host logs
+            // notices itself: { message, code, detail } of describeFailure, or null.
+            temperatureError: null,
             fitWarning: "",
             width: "75%",
             isMounted: false,
@@ -216,6 +227,9 @@ export default {
         },
         showFringingOption() {
             return this.currentPlotMode === PLOT_MODES.MAGNETIC_FIELD && (this.enableOptions || this.enableFringingOption);
+        },
+        temperatureWithheldShown() {
+            return this.currentPlotMode === PLOT_MODES.TEMPERATURE_FIELD && this.temperaturePlotWithheld;
         },
         currentModeLabel() {
             return PLOT_MODE_LABELS[this.currentPlotMode] || 'Basic';
@@ -244,6 +258,12 @@ export default {
         },
         fitWarning(message) {
             reportNotice('WARNING', 'Magnetic drawing', message);
+        },
+        // Withheld or released (the design's material updated), the temperature view is redrawn.
+        temperaturePlotWithheld() {
+            if (this.currentPlotMode !== PLOT_MODES.TEMPERATURE_FIELD) return;
+            this.lastSimulatedMagnetics = null;
+            this.handleModelChange(false);
         },
         // Changing it changes the GEOMETRY MKF paints, so the plot has to be redrawn.
         realWinding(newValue) {
@@ -773,6 +793,14 @@ export default {
                 return;
             }
 
+            if (this.temperaturePlotWithheld) {
+                // The host says why in the plot area (temperature-withheld slot); nothing is computed.
+                this.clearPlotViews();
+                this.posting = false;
+                this.tryingToPlot = false;
+                return;
+            }
+
             // Validate wire data before calling temperature plot
             const validation = this.validateWiresForTemperaturePlot();
             if (!validation.valid) {
@@ -783,7 +811,7 @@ export default {
                 // deterministic failure with a 1 s retry timer, which is what reads as lag.
                 // The component already renders this.errorMessage; it was simply never set.
                 console.error('[Temperature Plot] Validation failed:', validation.error);
-                this.errorMessage = validation.error;
+                this.showTemperatureError(validation.error);
                 this.$emit('errorInImage', `Temperature plot error: ${validation.error}`);
                 this.posting = false;
                 this.tryingToPlot = false;
@@ -818,7 +846,7 @@ export default {
                     // what is wrong (e.g. "[INVALID_WIRE_DATA] Coating is missing material
                     // information" for a served litz bundle) and the user was shown nothing.
                     console.error('[Temperature Plot] ERROR - Result is not an SVG:', result);
-                    this.errorMessage = String(result);
+                    this.showTemperatureError(String(result));
                     this.$emit('errorInImage', 'Temperature plot error: ' + result);
                     this.posting = false;
                     this.tryingToPlot = false;
@@ -827,11 +855,19 @@ export default {
                 this.processSvgResult(result);
             } catch (error) {
                 console.error('[Temperature Plot] Error:', error);
-                this.errorMessage = String(error?.message ?? error);
+                this.showTemperatureError(String(error?.message ?? error));
                 this.$emit('errorInImage', 'Temperature plot error: ' + this.errorMessage);
                 this.posting = false;
                 this.tryingToPlot = false;
             }
+        },
+        // A temperature plot that failed says why where the plot would be, as the builder's graphs do,
+        // and in the host's log (errorMessage's watcher). The drawing of another mode is not left
+        // on screen as if it were the temperature.
+        showTemperatureError(raw) {
+            this.clearPlotViews();
+            this.temperatureError = describeFailure(raw);
+            this.errorMessage = raw;
         },
         // Wire losses plot - uses existing WASM function
         async calculateWiresLossesPlot() {
@@ -1014,6 +1050,7 @@ export default {
                 return;
             }
             this.errorMessage = "";
+            this.temperatureError = null;
             this.fitWarning = "";
             this.tryingToPlot = false;
             switch (this.currentPlotMode) {
@@ -1127,6 +1164,21 @@ export default {
                 <!-- Plot content with dimmed effect when loading -->
                 <div :class="{ 'plot-loading': posting }">
                     <div data-cy="MagneticAdvise-core-field-plot-image" ref="plotView" class="mt-2 scaling-svg-container"/>
+                    <div
+                        v-if="temperatureWithheldShown"
+                        :data-cy="dataTestLabel + '-TemperatureWithheld'"
+                        class="m-2"
+                    >
+                        <slot name="temperature-withheld"/>
+                    </div>
+                    <p
+                        v-else-if="currentPlotMode === PLOT_MODES.TEMPERATURE_FIELD && temperatureError != null"
+                        :data-cy="dataTestLabel + '-TemperaturePlotError'"
+                        :data-code="temperatureError.code"
+                        :title="temperatureError.detail ?? temperatureError.message"
+                        class="text-danger m-2"
+                        style="font-size: 0.9em"
+                    >{{ temperatureError.message }}</p>
                     <div v-if="enableZoom" class="text-center mt-1">
                         <button class="p-button p-button-sm btn-outline-secondary" @click="zoomIn()">
                             <i class="pi pi-window-maximize"></i> Expand
@@ -1157,7 +1209,7 @@ export default {
                 </div>
             </div>
             <label v-if="inlineNotices() && fitWarning" :data-cy="dataTestLabel + '-FitWarning'" class="text-warning m-0" style="font-size: 0.9em"><i class="pi pi-exclamation-triangle"></i> {{fitWarning}}</label>
-            <label v-if="inlineNotices()" :data-cy="dataTestLabel + '-ErrorMessage'" class="text-danger m-0" style="font-size: 0.9em"> {{errorMessage}}</label>
+            <label v-if="inlineNotices() && temperatureError == null" :data-cy="dataTestLabel + '-ErrorMessage'" class="text-danger m-0" style="font-size: 0.9em"> {{errorMessage}}</label>
         </div>
     </div>
 
