@@ -1,6 +1,6 @@
 <script setup>
 import { markRaw, toRaw } from 'vue';
-import { MeshPhysicalMaterial, Object3D, Group, Mesh, Box3, Vector3 } from 'three';
+import { MeshPhysicalMaterial, Object3D, Group, Mesh, Box3, Vector3, HemisphereLight } from 'three';
 import { Camera, Renderer, SpotLight, Scene, AmbientLight } from 'troisjs';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader';
 import { deepCopy, hexToRgb } from '../assets/js/utils.js';
@@ -173,6 +173,8 @@ export default {
       currentMagnetic: null,
       mvbInitialized: false,
       theme: this.getTheme(),
+      // three.js reads no CSS variables: given one, it paints white (ABT #3925).
+      sceneBackground: null,
       isMounted: false,
       // Core-mesh failure tracking (ABT #147a): a build racing a coil
       // mutation (Core Advise nulls turns before the auto re-wind lands) can
@@ -280,6 +282,17 @@ export default {
         dark: style.getPropertyValue('--p-dark'),
         white: style.getPropertyValue('--p-white'),
       };
+    },
+
+    /** A colour as three.js takes it: a CSS variable is given as what the browser makes of it. */
+    resolvedColor(color) {
+      if (!String(color).startsWith('var(')) return color;
+      const probe = document.createElement('span');
+      probe.style.color = color;
+      this.$el.appendChild(probe);
+      const resolved = getComputedStyle(probe).color;
+      probe.remove();
+      return resolved;
     },
 
     clearScene() {
@@ -683,6 +696,9 @@ export default {
 
   mounted() {
     this.isMounted = true;
+    this.sceneBackground = this.resolvedColor(this.backgroundColor);
+    // Light from all round: the spot lights are all in front, and a turned part showed black faces (ABT #3925).
+    this.$refs.scene?.scene?.add(markRaw(new HemisphereLight('#ffffff', '#8a8f96', 1.6)));
     this.tryToSend();
   },
 
@@ -734,7 +750,7 @@ export default {
       class="p-0 m-0"
     >
       <Camera ref="camera" />
-      <Scene ref="scene" :background="backgroundColor">
+      <Scene ref="scene" :background="sceneBackground">
         <SpotLight :color="'white'" :intensity="50" :position="{ y: 150, z: 100 }" :cast-shadow="true" :shadow-map-size="{ width: 1024, height: 1024 }" />
         <SpotLight :color="'white'" :intensity="50" :position="{ y: -150, z: 100 }" :cast-shadow="true" :shadow-map-size="{ width: 1024, height: 1024 }" />
         <SpotLight :color="'white'" :intensity="50" :position="{ x: 150, z: 100 }" :cast-shadow="true" :shadow-map-size="{ width: 1024, height: 1024 }" />
