@@ -61,7 +61,7 @@ function extractSvgDimension(svgHtml, dimension) {
 }
 
 export default {
-    emits: ["zoomIn", "zoomOut", "plotModeChange", "swapIncludeFringing", "errorInImage"],
+    emits: ["zoomIn", "zoomOut", "plotModeChange", "swapIncludeFringing", "errorInImage", "imageDrawn"],
     props: {
         // Draw the whole cross-section (the -x half too) even with ideal winding (MKF painterWholeSection, design-flow
         // P8). The bench asks for it; elsewhere the half section stays. An engine without the setting draws the half.
@@ -518,6 +518,7 @@ export default {
 
             this.errorMessage = "";
             this.posting = false;
+            this.$emit("imageDrawn");
         },
         calculateSvgWidth(originalWidth, originalHeight, clientWidth, clientHeight) {
             if (originalWidth > originalHeight * ASPECT_RATIO_THRESHOLD) {
