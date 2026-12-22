@@ -25,6 +25,8 @@
  *   - `render(data, type, row)` may return different strings for
  *     type === 'display' / 'filter' / 'sort'. Range filters always read the
  *     RAW cell value (`column.data`), so keep numeric columns numeric.
+ *   - without `render` the cell shows its value as TEXT: markup in the data is
+ *     shown, never run. A `render` that returns markup must escape its data.
  *
  * PROGRAMMATIC FILTERS: `setColumnFilter(dataKey, spec)` with
  *   spec = { min, max } (numeric), { values: [...] } (exact text matches),
@@ -52,6 +54,21 @@ import DataTablesVue from 'datatables.net-vue3'
 import DataTablesCore from 'datatables.net'
 
 DataTablesVue.use(DataTablesCore)
+
+// Catalogue rows carry names from outside the app (a shared inventory, a loaded file), and DataTables writes with
+// innerHTML both a cell and, when it holds an '&', the text it searches; on the second even an element that is not
+// in the page runs its onerror (ABT #3867). So:
+//  - a column with no renderer of its own shows its value escaped;
+//  - every column's search text is plain text, escaped here when it holds markup characters, which DataTables
+//    decodes back. searchTextOf() is the same decoding for our own filter lists.
+const HTML_ENTITIES = Object.freeze({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })
+const HTML_CHARACTERS = Object.freeze(Object.fromEntries(Object.entries(HTML_ENTITIES).map(([character, entity]) => [entity, character])))
+const escapeHtml = (text) => text.replace(/[&<>"']/g, (character) => HTML_ENTITIES[character])
+const searchTextOf = (value) => value.replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => HTML_CHARACTERS[entity])
+
+function renderAsText(data, type) {
+    return type === 'display' && typeof data === 'string' ? escapeHtml(data) : data
+}
 
 const POPOVER_THEME_VARS = [
     '--fdt-popover-bg',
@@ -145,6 +162,24 @@ export default {
             if (this.activeFilters.length || this.filteredRows < this.totalRows)
                 return `${this.filteredRows} of ${this.totalRows} ${this.rowNoun} after filtering`
             return `${this.totalRows} ${this.rowNoun}`
+        },
+        safeColumns() {
+            return this.columns.map((column) => {
+                const render = column.render ?? renderAsText
+                if (typeof render !== 'function') return column
+                const vm = this
+                return {
+                    ...column,
+                    render: function (data, type, ...rest) {
+                        const value = render.call(this, data, type, ...rest)
+                        if (type !== 'filter' || typeof value !== 'string') return value
+                        // A renderer that answers with the value itself answers with text; anything else is
+                        // the markup it paints, searched by what a reader sees.
+                        const text = value === data ? value : vm.displayText(value)
+                        return /[&<]/.test(text) ? escapeHtml(text) : text
+                    },
+                }
+            })
         },
         computedOptions() {
             const origInitComplete = this.options.initComplete
@@ -546,7 +581,9 @@ export default {
                 // DataTables returns the same string for both; for a type-aware renderer this
                 // is the difference between "MAS Meas" and a span full of markup.
                 const raw = api.column(colIdx).render('filter').toArray()
-                uniqueValues = [...new Set(raw.map((v) => this.displayText(v)).filter((v) => this.isFilled(v)))]
+                const isText = typeof (this.columns[colIdx].render ?? renderAsText) === 'function'
+                const textOf = (v) => (isText && typeof v === 'string' ? searchTextOf(v) : this.displayText(v))
+                uniqueValues = [...new Set(raw.map(textOf).filter((v) => this.isFilled(v)))]
                     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
                 countSpan.textContent = `${uniqueValues.length} distinct`
                 populateSelect(input.value.trim())
@@ -827,7 +864,7 @@ export default {
             <DataTablesVue
                 class="fdt-table"
                 :data="data"
-                :columns="columns"
+                :columns="safeColumns"
                 :options="computedOptions"
                 width="100%"
                 ref="table"
