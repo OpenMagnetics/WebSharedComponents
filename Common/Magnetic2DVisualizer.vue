@@ -63,6 +63,12 @@ function extractSvgDimension(svgHtml, dimension) {
 export default {
     emits: ["zoomIn", "zoomOut", "plotModeChange", "swapIncludeFringing", "errorInImage", "imageDrawn"],
     props: {
+        // Fit the drawing again whenever its container changes size (the bench's canvas: a dock tab, a panel, the window).
+        // For a container whose size does not depend on the drawing.
+        followContainer: {
+            type: Boolean,
+            default: false,
+        },
         // Draw the whole cross-section (the -x half too) even with ideal winding (MKF painterWholeSection, design-flow
         // P8). The bench asks for it; elsewhere the half section stays. An engine without the setting draws the half.
         wholeSection: {
@@ -505,20 +511,33 @@ export default {
             // let the drawing grow to 524 x 870 inside a 260-tall panel. The container is
             // already measured here, so scale against those numbers directly and there is
             // nothing left to resolve.
-            const fittedSvg = this.$refs.plotView.querySelector('svg');
-            if (fittedSvg && originalWidth > 0 && originalHeight > 0 && clientWidth > 0 && clientHeight > 0) {
-                const proportion = Math.min(clientWidth / originalWidth, clientHeight / originalHeight);
-                if (isFinite(proportion) && proportion > 0) {
-                    fittedSvg.setAttribute('width', `${(originalWidth * proportion).toFixed(1)}`);
-                    fittedSvg.setAttribute('height', `${(originalHeight * proportion).toFixed(1)}`);
-                    fittedSvg.style.width = `${(originalWidth * proportion).toFixed(1)}px`;
-                    fittedSvg.style.height = `${(originalHeight * proportion).toFixed(1)}px`;
-                }
-            }
+            this.fitDrawing();
 
             this.errorMessage = "";
             this.posting = false;
             this.$emit("imageDrawn");
+        },
+        /** Sizes the drawing to its container, as measured now: in pixels, both ways. */
+        fitDrawing() {
+            const container = this.$refs.Magnetic2DVisualizerContainer;
+            const drawing = this.$refs.plotView?.querySelector('svg');
+            const box = drawing?.viewBox?.baseVal;
+            if (container == null || !(box?.width > 0) || !(box?.height > 0)) return;
+            if (this.followContainer && this.containerObserver == null) {
+                this.containerObserver = new ResizeObserver(() => this.fitDrawing());
+                this.containerObserver.observe(container);
+            }
+            // The drawing's own margin is part of the space it has.
+            const margin = this.followContainer ? parseFloat(getComputedStyle(this.$refs.plotView).marginTop) : 0;
+            const width = container.clientWidth;
+            const height = container.clientHeight * (this.enableOptions ? OPTIONS_HEIGHT_MULTIPLIER : 1) - margin;
+            if (!(width > 0) || !(height > 0)) return;
+            const proportion = Math.min(width / box.width, height / box.height);
+            for (const [side, size] of [['width', box.width], ['height', box.height]]) {
+                const pixels = (size * proportion).toFixed(1);
+                drawing.setAttribute(side, pixels);
+                drawing.style[side] = `${pixels}px`;
+            }
         },
         calculateSvgWidth(originalWidth, originalHeight, clientWidth, clientHeight) {
             if (originalWidth > originalHeight * ASPECT_RATIO_THRESHOLD) {
@@ -1118,6 +1137,7 @@ export default {
     },
     beforeUnmount() {
         this.isMounted = false;
+        this.containerObserver?.disconnect();
         // Reset loading state to prevent stuck loading when component is destroyed
         this.posting = false;
         this.tryingToPlot = false;
