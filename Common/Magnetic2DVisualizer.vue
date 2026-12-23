@@ -703,6 +703,8 @@ export default {
                     // they are drawing. Tool menu > Settings > Display > Real winding.
                     settings.coilUseRealWindingGeometry = this.realWinding;
                     settings.painterWholeSection = this.wholeSection;
+                    // The colours read against a scale with units; an engine without the setting ignores it (ABT #2713).
+                    settings.painterShowColorBar = true;
                 });
 
                 const result = await mkf.plot_magnetic_field(
@@ -745,6 +747,8 @@ export default {
                     // they are drawing. Tool menu > Settings > Display > Real winding.
                     settings.coilUseRealWindingGeometry = this.realWinding;
                     settings.painterWholeSection = this.wholeSection;
+                    // The colours read against a scale with units; an engine without the setting ignores it (ABT #2713).
+                    settings.painterShowColorBar = true;
                 });
 
                 const result = await mkf.plot_electric_field(
@@ -925,6 +929,8 @@ export default {
                     // they are drawing. Tool menu > Settings > Display > Real winding.
                     settings.coilUseRealWindingGeometry = this.realWinding;
                     settings.painterWholeSection = this.wholeSection;
+                    // The colours read against a scale with units; an engine without the setting ignores it (ABT #2713).
+                    settings.painterShowColorBar = true;
                 });
 
                 const result = await mkf.plot_wire_losses(
