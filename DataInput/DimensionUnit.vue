@@ -30,7 +30,7 @@ export default {
             const ranges = [
                 { exp: -30, sym: 'q' }, { exp: -27, sym: 'r' }, { exp: -24, sym: 'y' },
                 { exp: -21, sym: 'z' }, { exp: -18, sym: 'a' }, { exp: -15, sym: 'f' },
-                { exp: -12, sym: 'p' }, { exp: -9,  sym: 'n' }, { exp: -6,  sym: 'u' },
+                { exp: -12, sym: 'p' }, { exp: -9,  sym: 'n' }, { exp: -6,  sym: 'µ' },
                 { exp: -3,  sym: 'm' }, { exp: 0,   sym: ''  }, { exp: 3,   sym: 'k' },
                 { exp: 6,   sym: 'M' }, { exp: 9,   sym: 'G' },
             ]

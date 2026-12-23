@@ -15,7 +15,11 @@ function imperialDecimals(display, numberDecimals) {
 }
 
 export default {
+    // A host that lists the numbers with their names in full (the bench's Numbers tab) provides this: then a number
+    // that has a fullName is printed as name, symbol, value. Elsewhere it keeps its short label.
+    inject: { numbersInFull: { default: false } },
     props: {
+        fullName: { type: String, default: null },
         name: { type: String, required: true },
         replaceTitle: { type: String, default: null },
         tooltip: { type: String, default: null },
@@ -83,6 +87,13 @@ export default {
         return { localData, shortenedName: this.name }
     },
     computed: {
+        inFull() {
+            return this.numbersInFull && this.fullName != null
+        },
+        /** The short label, when it is a symbol (L, B, μ) and not a shortened word. */
+        symbol() {
+            return this.name.length <= 2 ? this.name : null
+        },
         activeUnitSystem() {
             return unitSystem()
         },
@@ -141,7 +152,12 @@ export default {
 <template>
     <div :data-cy="dataTestLabel + '-container'" class="dim-ro-container" ref="container">
         <div class="dim-ro-row">
+            <template v-if="inFull">
+                <span :data-cy="dataTestLabel + '-title'" class="dim-ro-full-name" v-tooltip="tooltip">{{ fullName }}</span>
+                <span class="dim-ro-symbol"><template v-if="symbol != null">{{ symbol }}<sub>{{ subscriptName }}</sub></template></span>
+            </template>
             <label
+                v-else
                 :style="[valueFontSize, textColor]"
                 :class="labelWidthProportionClass"
                 :data-cy="dataTestLabel + '-title'"
@@ -216,6 +232,18 @@ export default {
     flex: 0 1 9rem;
     min-width: 0;
     padding: 0;
+}
+.dim-ro-full-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: start;
+    font-size: 0.875rem;
+}
+.dim-ro-symbol {
+    flex: 0 0 3.5rem;
+    text-align: start;
+    font-size: 0.875rem;
+    color: var(--p-gray-500);
 }
 .dim-ro-value {
     text-align: right;
