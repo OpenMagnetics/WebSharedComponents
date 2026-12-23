@@ -1172,7 +1172,7 @@ export default {
                 <button class="zoom-modal-close" :style="{ color: textColor }" @click="zoomOut()">
                     <i class="pi pi-times"></i>
                 </button>
-                <div class="zoom-modal-image" ref="zoomPlotView"></div>
+                <div class="zoom-modal-image" ref="zoomPlotView" :style="{ color: textColor }"></div>
             </div>
         </div>
 
@@ -1184,7 +1184,7 @@ export default {
                 </div>
                 <!-- Plot content with dimmed effect when loading -->
                 <div :class="{ 'plot-loading': posting }">
-                    <div data-cy="MagneticAdvise-core-field-plot-image" ref="plotView" class="mt-2 scaling-svg-container"/>
+                    <div data-cy="MagneticAdvise-core-field-plot-image" ref="plotView" class="mt-2 scaling-svg-container" :style="{ color: textColor }"/>
                     <div
                         v-if="temperatureWithheldShown"
                         :data-cy="dataTestLabel + '-TemperatureWithheld'"
@@ -1269,6 +1269,12 @@ export default {
        container is content-sized and 100% falls back to auto. */
     height: 100%;
     max-height: 50vh;
+}
+
+/* MKF writes a core map's scale in black, for a light page: here it takes the page's text colour. */
+.scaling-svg-container svg text[fill="#000000"],
+.zoom-modal-image svg text[fill="#000000"] {
+    fill: currentColor;
 }
 
 .plot-loading {
