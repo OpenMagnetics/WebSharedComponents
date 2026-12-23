@@ -69,15 +69,15 @@ export default {
 
 <template>
     <div class="user-preferences" :data-cy="dataTestLabel + '-preferences'">
-        <h6 class="text-secondary text-uppercase small font-bold mb-3">
+        <h6 class="preference-quiet text-uppercase small font-bold mb-3">
             <i class="pi pi-user mr-2"></i>Preferences
         </h6>
-        <small class="text-secondary d-block mb-3">Follow your account when you sign in on another computer</small>
+        <small class="preference-quiet d-block mb-3">Follow your account when you sign in on another computer</small>
 
         <div class="preference-row">
             <div class="preference-text">
                 <div class="preference-title">Unit system</div>
-                <small class="text-secondary">Lengths, areas, volumes and temperatures in the inputs and results; electrical quantities stay SI</small>
+                <small class="preference-quiet">Lengths, areas, volumes and temperatures in the inputs and results; electrical quantities stay SI</small>
             </div>
             <select
                 :data-cy="dataTestLabel + '-unit-system-select'"
@@ -92,7 +92,7 @@ export default {
         <div class="preference-row">
             <div class="preference-text">
                 <div class="preference-title">Preferred core manufacturer</div>
-                <small class="text-secondary">The core adviser searches this maker's materials first; the pick can then be cross-referenced to other makers</small>
+                <small class="preference-quiet">The core adviser searches this maker's materials first; the pick can then be cross-referenced to other makers</small>
                 <small v-if="manufacturersError" class="text-danger d-block">Manufacturer list unavailable: {{ manufacturersError }}</small>
             </div>
             <select
@@ -108,6 +108,10 @@ export default {
 </template>
 
 <style scoped>
+/* The theme's secondary colour is a background colour, too dark to read as text (ABT #3926). */
+.preference-quiet {
+    color: var(--p-gray-400);
+}
 .preference-row {
     display: flex;
     justify-content: space-between;

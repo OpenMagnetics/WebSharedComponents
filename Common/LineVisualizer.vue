@@ -239,6 +239,8 @@ export default {
         const textColor = resolveCssColor(this.textColor)
 
         const options = {
+            // The page's own font, not the chart library's default.
+            textStyle: { fontFamily: getComputedStyle(document.body).fontFamily },
             title: {
                 left: 'center',
                 top: 6,

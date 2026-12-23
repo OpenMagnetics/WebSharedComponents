@@ -71,6 +71,11 @@ export default {
         },
         // Draw the whole cross-section (the -x half too) even with ideal winding (MKF painterWholeSection, design-flow
         // P8). The bench asks for it; elsewhere the half section stays. An engine without the setting draws the half.
+        // Before the coil is wound, draw the core on its own instead of nothing (the bench).
+        coreAlone: {
+            type: Boolean,
+            default: false,
+        },
         wholeSection: {
             type: Boolean,
             default: false,
@@ -597,7 +602,8 @@ export default {
                 this.tryingToPlot = false;
                 return;
             }
-            if (this.modelValue.magnetic.coil.turnsDescription == null) {
+            const unwound = this.modelValue.magnetic.coil.turnsDescription == null;
+            if (unwound && !(this.coreAlone && this.modelValue.magnetic.core?.processedDescription != null)) {
                 this.clearPlotViews();
                 this.posting = false;
                 this.tryingToPlot = false;
@@ -630,7 +636,7 @@ export default {
                 // asked for, so paint the magnetic instead: the XY projection adds the
                 // inter-layer links, dragbacks and terminal leads on top of the same view.
                 const magneticJson = JSON.stringify(this.modelValue.magnetic);
-                const result = this.realWinding
+                const result = unwound ? await mkf.plot_core(magneticJson) : this.realWinding
                     ? await mkf.plot_magnetic(magneticJson, 'XY')
                     : await mkf.plot_turns(magneticJson);
                 this.processSvgResult(result);
