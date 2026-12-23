@@ -72,7 +72,7 @@ let wasmJsUrlForRestart = null;
 /**
  * The error a worker call rejects with when the runtime, not the engine, ended it: the watchdog
  * aborted it ('watchdog'), or the worker it was queued on or made through was torn down
- * ('restarted'). The message is the same developer-facing text as before; the fields let a page
+ * ('restarted'), or the user cancelled it ('cancelled', startSearchEngine). The message is the same developer-facing text as before; the fields let a page
  * tell the user why its result never came (engineAbortMessage) instead of only logging it.
  */
 export class MkfCallAbortedError extends Error {
@@ -100,6 +100,9 @@ export function engineAbortMessage(error, activity) {
     if (error.kind === 'watchdog') {
         return `${activity} was stopped after ${Math.round(error.budgetMs / 1000)} s without finishing \u2014 ` +
             `try narrower requirements or run it again.`;
+    }
+    if (error.kind === 'cancelled') {
+        return `${activity} was cancelled.`;
     }
     if (error.kind === 'restarted') {
         // error.reason names the engine call that hung; it is for the console, not the user.
@@ -337,6 +340,74 @@ export async function initWorker(wasmJsUrl, { restore = false } = {}) {
     resolveReady(mkf);
     
     return mkf;
+}
+
+/**
+ * A second engine, in its own worker, for one long search: the app's engine keeps answering while it runs, and the
+ * search can be cancelled, which an Embind call cannot be in any other way than by ending its worker. It starts with
+ * the settings last sent to the app's engine and whatever `load` puts into it.
+ *
+ * The caller must end it with close(). Its settings are its own: change them with set_settings, not through
+ * updateEngineSettings, whose queue belongs to the app's engine.
+ *
+ * @param {(mkf: Object) => Promise<void>} load - fills the new engine (catalogues, the user's parts)
+ * @param {AbortSignal} signal - aborting it ends the worker; the call then running rejects with kind 'cancelled'
+ * @returns {Promise<{mkf: Object, close: () => void}>}
+ */
+export async function startSearchEngine(load, signal) {
+    if (wasmJsUrlForRestart == null) throw new Error('startSearchEngine: the engine has not been started yet');
+    const searchWorker = new Worker(new URL('./mkfWorker.js', import.meta.url), { type: 'module' });
+    const proxy = Comlink.wrap(searchWorker);
+    let running = 'init';
+    let end;
+    const ended = new Promise((_, reject) => { end = reject; });
+    ended.catch(() => {});
+    const cancelled = () => {
+        searchWorker.terminate();
+        end(new MkfCallAbortedError(`MKF call '${running}' was cancelled by the user`, { methodName: running, kind: 'cancelled' }));
+    };
+    const close = () => {
+        signal.removeEventListener('abort', cancelled);
+        searchWorker.terminate();
+    };
+    const call = async (methodName, budgetMs, invoke) => {
+        running = methodName;
+        let timer;
+        const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new MkfCallAbortedError(
+                `MKF call '${methodName}' did not return within ${Math.round(budgetMs / 1000)}s and was aborted.`,
+                { methodName, kind: 'watchdog', budgetMs })), budgetMs);
+        });
+        try {
+            return await Promise.race([invoke(), ended, timeout]);
+        }
+        finally {
+            clearTimeout(timer);
+        }
+    };
+    signal.addEventListener('abort', cancelled);
+    if (signal.aborted) cancelled();
+
+    const mkf = new Proxy({}, {
+        get(_, prop) {
+            // Not a promise, and nothing the language asks an object for.
+            if (typeof prop === 'symbol' || prop === 'then' || prop === 'toJSON') return undefined;
+            return async (...args) => {
+                if (prop === 'set_settings') args[0] = withWebEngineSettings(args[0]);
+                return mkfEngineErrors.toLegacyResult(await call(prop, watchdogBudgetMs(prop), () => proxy.callMethod(prop, ...args)));
+            };
+        },
+    });
+    try {
+        await call('init', MKF_INIT_WATCHDOG_MS, () => proxy.init(wasmJsUrlForRestart));
+        await mkf.set_settings(lastSettingsJson ?? await mkf.get_settings());
+        await load(mkf);
+    }
+    catch (error) {
+        close();
+        throw error;
+    }
+    return { mkf, close };
 }
 
 /**

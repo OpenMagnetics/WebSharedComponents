@@ -146,6 +146,8 @@ export async function recordAdviserRun({ source, mas, run, countOf }) {
         result = await run();
     }
     catch (error) {
+        // The user stopped it (mkfRuntime's MkfCallAbortedError): not a failure.
+        if (error?.kind === 'cancelled') throw error;
         try {
             const noCandidate = error?.noCandidate === true;
             recordFailure({
