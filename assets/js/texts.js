@@ -262,6 +262,10 @@ export const tooltipsConverterWizards = {
 
     // ---------- Common operating conditions ----------
     "switchingFrequency":   "Nominal switching frequency of the converter (the rate at which the main switches commute).",
+    "flybackConductionMode": "How the transformer current behaves in each cycle, kept over the whole input-voltage range at full load. Continuous: it never reaches zero. Discontinuous: it reaches zero and waits, at a fixed frequency. Boundary: the switch turns on as soon as it reaches zero. Quasi-resonant: the switch waits for the first valley of the drain voltage after that. In the last two the switching frequency changes with the input voltage.",
+    "flybackVariableSwitchingFrequency": "Switching frequency at the nominal input voltage, or at the middle of the input range when no nominal voltage is given. In this conduction mode it is lower at the minimum input voltage and higher at the maximum. The results show the frequency at each input voltage.",
+    "flybackLowestSolvedFrequency": "Lowest switching frequency over the input voltages of the last run, at full load: the one at the lowest input voltage. The results show the frequency at each input voltage. Read-only.",
+    "flybackMinimumSwitchingFrequency": "Optional. The switching frequency is lowest at the minimum input voltage and full load; the inductance is made small enough to keep it at or above this value there. Leave it empty for no limit.",
     "minSwitchingFrequency": "Lower bound of the switching-frequency range used by the controller (e.g. for variable-frequency LLC).",
     "maxSwitchingFrequency": "Upper bound of the switching-frequency range used by the controller.",
     "operatingSwitchingFrequency": "Switching frequency at the chosen operating point (used for losses and waveform shape). In \"I know the design I want\" the tank is driven at exactly this frequency and the output voltage is the result.",
@@ -542,6 +546,12 @@ export const dropdownLabelsConverterWizards = {
         continuousConductionMode:    'Continuous (CCM)',
         criticalConductionMode:      'Critical (BCM)',
         discontinuousConductionMode: 'Discontinuous (DCM)',
+    },
+    flybackMode: {
+        continuousConductionMode:    'Continuous (CCM)',
+        discontinuousConductionMode: 'Discontinuous (DCM)',
+        boundaryConductionMode:      'Boundary (BCM)',
+        quasiResonantMode:           'Quasi-Resonant (QRM)',
     },
     pfcVariant: {
         boost:           'Boost (classic)',

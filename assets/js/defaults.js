@@ -723,6 +723,9 @@ export const defaultFlybackWizardInputs = {
         maximum: 375
     },
     designLevel: 'Help me with the design',
+    conductionMode: 'continuousConductionMode',
+    // Optional, boundary and quasi-resonant modes only: empty = no limit.
+    minimumSwitchingFrequency: null,
     diodeVoltageDrop: 0.7,
     maximumDrainSourceVoltage: 600,
     maximumDutyCycle: 0.5,

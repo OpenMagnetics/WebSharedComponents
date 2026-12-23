@@ -203,6 +203,19 @@ const KH_PFC_MODES = {
     'criticalConductionMode': 'crm',
 };
 
+// Flyback conduction mode (config.mode, ABT #3881): the wizard's names -> design_flyback's. In the last two the
+// engine lets the frequency follow the input voltage, and config.minimumSwitchingFrequency (ABT #3882) bounds it.
+const KH_FLYBACK_MODES = {
+    'continuousConductionMode': 'ccm',
+    'discontinuousConductionMode': 'dcm',
+    'boundaryConductionMode': 'bcm',
+    'quasiResonantMode': 'qrm',
+};
+const KH_VARIABLE_FREQUENCY_FLYBACK_MODES = new Set(['boundaryConductionMode', 'quasiResonantMode']);
+export function isVariableFrequencyFlybackMode(conductionMode) {
+    return KH_VARIABLE_FREQUENCY_FLYBACK_MODES.has(conductionMode);
+}
+
 // Primary bridge (config.bridgeType, Kirchhoff ABT #91). Only the engines that read it: SRC and LLC
 // (cfg::full_bridge_selected). It was never forwarded, so both always designed a HALF bridge — the SRC
 // wizard's full-bridge default got n ≈ 3.8 instead of ≈ 8.3 for 400 V → 48 V.
@@ -593,6 +606,18 @@ export function buildKhConverterSpec(topology, params, point = null) {
                 throw new Error(`webKirchhoff: PFC wideBandgapSwitch must be a boolean, got ${JSON.stringify(params.wideBandgapSwitch)}`);
             }
             config.wideBandgapSwitch = params.wideBandgapSwitch;
+        }
+    }
+    if (topology === 'flyback') {
+        if (params.conductionMode != null) {
+            config.mode = KH_FLYBACK_MODES[params.conductionMode];
+            if (config.mode == null) {
+                throw new Error(`webKirchhoff: unknown flyback conduction mode '${params.conductionMode}'`);
+            }
+        }
+        if (params.minimumSwitchingFrequency != null) {
+            config.minimumSwitchingFrequency =
+                khFiniteNumber(params.minimumSwitchingFrequency, 'minimumSwitchingFrequency', topology);
         }
     }
     // Vienna: KH reads these from `config` (Vienna.cpp cfg::get*(d.config, ...)). They were never
