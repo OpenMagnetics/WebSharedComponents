@@ -156,7 +156,7 @@ export default {
     padding: 0 !important;
 }
 .efl-select :deep(.p-select-label) {
-    padding: 0.25rem 0.5rem;
+    padding: 0.25rem 0 0.25rem 0.5rem;
     line-height: 1.25rem;
     font-size: 0.875rem;
     height: 1.75rem;
@@ -164,6 +164,6 @@ export default {
     align-items: center;
 }
 .efl-select :deep(.p-select-dropdown) {
-    width: 1.75rem;
+    width: 1.5rem;
 }
 </style>

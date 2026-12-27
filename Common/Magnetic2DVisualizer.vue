@@ -641,9 +641,7 @@ export default {
                     : await mkf.plot_turns(magneticJson);
                 this.processSvgResult(result);
             } catch (error) {
-                console.error('Error in calculateBasicPlot:', error);
-                this.posting = false;
-                this.tryingToPlot = false;
+                this.handlePlotError(error?.message ?? String(error));
             }
         },
         // Connection face (YZ): the projection where the terminal leads are seen end-on,
@@ -668,9 +666,7 @@ export default {
                 const result = await mkf.plot_magnetic(JSON.stringify(this.modelValue.magnetic), 'YZ');
                 this.processSvgResult(result);
             } catch (error) {
-                console.error('Error in calculateConnectionsPlot:', error);
-                this.posting = false;
-                this.tryingToPlot = false;
+                this.handlePlotError(error?.message ?? String(error));
             }
         },
         async calculateMagneticFieldPlot() {
