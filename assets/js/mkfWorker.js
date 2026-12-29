@@ -9,6 +9,7 @@
 
 import * as Comlink from 'comlink';
 import { getVersionedWasmUrl } from '/src/stores/storeVersioning';
+import { engineError, fetchEngineScript } from './engineTrap.js';
 
 let mkf = null;
 let readyResolve = null;
@@ -112,8 +113,7 @@ const workerApi = {
             console.log(`[MKF Worker] Loading WASM from: ${versionedUrl}`);
             
             // Dynamically import the WASM module
-            const response = await fetch(versionedUrl);
-            const moduleCode = await response.text();
+            const moduleCode = await fetchEngineScript(versionedUrl);
             
             const blob = new Blob([moduleCode], { type: 'application/javascript' });
             const blobUrl = URL.createObjectURL(blob);
@@ -134,7 +134,7 @@ const workerApi = {
                 ? (t) => console.warn('[MKF]', t)
                 : () => {};
 
-            return new Promise((resolve, reject) => {
+            return await new Promise((resolve, reject) => {
                 ModuleFactory({
                     print: wasmPrint,
                     printErr: wasmPrintErr,
@@ -150,7 +150,7 @@ const workerApi = {
                         readyResolve(mkf);
                         resolve(true);
                     }
-                });
+                }).catch(reject);   // e.g. the .wasm could not be downloaded
             });
         } catch (error) {
             console.error('[MKF Worker] Init error:', error);
@@ -199,7 +199,7 @@ const workerApi = {
             // Embind exceptions may not be serializable through Comlink's postMessage
             const message = error?.message || (typeof error === 'string' ? error : `Error calling ${methodName}`);
             console.error(`[MKF Worker] Error calling ${methodName}:`, message);
-            throw new Error(message);
+            throw engineError(error, message);
         }
     },
 

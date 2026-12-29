@@ -309,6 +309,8 @@ export const tooltipsConverterWizards = {
     "operatingCurrent":     "Output current at this operating point.",
     "current":              "Current at this operating point.",
     "currentOptions":       "Predefined current waveform shape (sinusoidal, square, triangular, …) used to seed the operating point.",
+    "dutyCycleSolved":      "Duty cycle the engine worked out to reach the output voltage with the turns ratio you typed, at the nominal input voltage.",
+    "dutyCycleEmi":         "Part of the switching period in which the ripple current rises. It sets how strong each harmonic of the ripple is in the EMI spectrum.",
     "ripplePeakToPeak":     "Allowed peak-to-peak ripple on the output voltage (or current, depending on context).",
     "currentRippleRatio":   "Allowed peak-to-peak inductor-current ripple as a fraction of the average current (e.g. 0.3 = 30 %).",
 
@@ -357,6 +359,7 @@ export const tooltipsConverterWizards = {
     // ---------- CLLC-specific ----------
     "bidirectional":               "Whether the converter operates bidirectionally (active synchronous rectifier on the secondary, capable of reverse power flow).",
     "resonantInductorRatio":       "Asymmetric-tank inductor ratio a = n^2 * Lr2 / Lr1. Symmetric tank: 1. Typical asymmetric battery-charger: ~0.95.",
+    "resonantInductorRatioOverridden": "Set by the secondary resonant inductance you typed: a = n^2 * Lr2 / Lr1.",
     "resonantCapacitorRatio":      "Asymmetric-tank capacitor ratio b = Cr2 / (n^2 * Cr1). Symmetric tank: 1. Typical asymmetric battery-charger: ~1.052 so that fr1 = fr2.",
     "integratedResonantInductor1": "If true, the primary resonant inductor Lr1 is realised as transformer primary leakage (no discrete inductor).",
     "integratedResonantInductor2": "If true, the secondary resonant inductor Lr2 is realised as transformer secondary leakage (CLLLC layout).",

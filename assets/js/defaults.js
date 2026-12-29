@@ -886,7 +886,7 @@ export const defaultWeinbergWizardInputs = {
     variant: 'classic',                  // 'classic' (V1 push-pull) | 'bridge' (V2 H-bridge)
     synchronousRectifier: false,         // diodes -> actively-driven MOSFETs on secondary
     couplingCoefficientInput: 0.999,     // k for the two L1 windings (input coupled inductor)
-    couplingCoefficientMain: 0.97,       // k for the 4-way main-transformer coupling
+    couplingCoefficientMain: 1,          // k for the 4-way main-transformer coupling; 1 asks for no leakage
 };
 
 // CLLLC bidirectional symmetric resonant converter — Lr_p / Cr_p / Lm /
@@ -901,7 +901,6 @@ export const defaultClllcWizardInputs = {
     minSwitchingFrequency: 90000,
     maxSwitchingFrequency: 150000,
     nominalSwitchingFrequency: 120000,
-    diodeVoltageDrop: 0.7,
     efficiency: 0.95,
     qualityFactor: 0.4,
     designLevel: 'Help me with the design',

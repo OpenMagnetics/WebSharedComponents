@@ -2,6 +2,7 @@
 // Supports both main-thread (legacy) and worker-based (non-blocking) modes
 import * as Comlink from 'comlink';
 import { createEngineErrorRegistry } from './engineErrorEnvelope.js';
+import { isEngineTrap } from './engineCalls.js';
 
 let mkf = null;
 let mkfProxy = null;
@@ -214,19 +215,29 @@ async function withWatchdog(methodName, invoke, callGeneration, call) {
     try {
         return await Promise.race([invoke(), timeout, call.cancelled]);
     } catch (error) {
-        if (timedOut && callGeneration === workerGeneration) {
-            console.error('[MKF] worker call stuck — restarting the engine worker:', methodName);
-            // This call fails with the timeout, not with the cancellation sent to the calls behind it.
-            callsInFlight.delete(call);
-            const url = wasmJsUrlForRestart;
-            terminateWorker(`the engine worker was restarted because '${methodName}' did not return ` +
-                `within ${Math.round(budgetMs / 1000)}s`);
-            if (url) restartWorker(url);
+        if (timedOut) {
+            replaceBrokenWorker(methodName, callGeneration, call, `did not return within ${Math.round(budgetMs / 1000)}s`);
+        }
+        else if (isEngineTrap(error)) {
+            replaceBrokenWorker(methodName, callGeneration, call, 'crashed the engine');
         }
         throw error;
     } finally {
         clearTimeout(timer);
     }
+}
+
+/**
+ * The worker cannot be used any more: `methodName` never returned, or it trapped, which leaves the instance's memory as
+ * the trap found it, and the calls after it would run on that (ABT #3872). The call itself keeps its own error.
+ */
+function replaceBrokenWorker(methodName, callGeneration, call, what) {
+    if (callGeneration !== workerGeneration) return;
+    console.error(`[MKF] '${methodName}' ${what} — restarting the engine worker`);
+    callsInFlight.delete(call);
+    const url = wasmJsUrlForRestart;
+    terminateWorker(`the engine worker was restarted because '${methodName}' ${what}`);
+    if (url) restartWorker(url);
 }
 
 /**
@@ -499,6 +510,23 @@ export async function enrichMagnetic(magnetic) {
 export async function applyRealWindingGeometrySetting(mkf, useRealWindingGeometry) {
     await updateEngineSettings(mkf, (settings) => {
         settings.coilUseRealWindingGeometry = !!useRealWindingGeometry;
+    });
+}
+
+/**
+ * A winding on another leg of the core names the winding window it sits in (functionalDescription[].windingWindow), and
+ * the engine makes one window per leg only with this setting on, which is off in a new engine: without it the core of
+ * such a design comes back with a single window and the winding is wound on the centre leg again (ABT #3856). Call it
+ * before the engine processes the core of a design. It does nothing for a design with every winding on the centre leg.
+ *
+ * @param {Object} mkf - the MKF instance/proxy
+ * @param {Object|null} coil - the design's coil
+ */
+export async function applyWindingPlacementSetting(mkf, coil) {
+    if (!coil?.functionalDescription?.some((winding) => winding.windingWindow > 0)) return;
+    if (lastSettingsJson != null && JSON.parse(lastSettingsJson).corePerColumnWindingWindows === true) return;
+    await updateEngineSettings(mkf, (settings) => {
+        settings.corePerColumnWindingWindows = true;
     });
 }
 

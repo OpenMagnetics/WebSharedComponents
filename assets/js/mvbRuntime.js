@@ -1,8 +1,10 @@
 
 import * as Comlink from 'comlink';
+import { createEngineCalls } from './engineCalls.js';
 
 let worker = null;
 let workerApi = null;
+const callsOf = new WeakMap();   // the calls of each worker, by its API (engineCalls.js)
 let isInitialized = false;
 let initPromise = null;
 
@@ -15,11 +17,14 @@ export async function initMvbWorker() {
             const WorkerConstructor = await import('./mvbWorker.js?worker');
             worker = new WorkerConstructor.default();
             workerApi = Comlink.wrap(worker);
+            // No time limit: a STEP for FEM legitimately takes minutes.
+            callsOf.set(workerApi, createEngineCalls({ engineName: 'MVB++', budgetMs: null, onBroken: () => terminateWorker() }));
             await workerApi.waitReady();
             isInitialized = true;
             return workerApi;
         } catch (e) {
             console.error('[MVB Runtime] Worker initialization failed:', e);
+            terminateWorker();
             initPromise = null;
             throw e;
         }
@@ -28,9 +33,11 @@ export async function initMvbWorker() {
     return initPromise;
 }
 
+/** Ends the worker; the calls it had not answered are rejected. The next call starts a new one. */
 export function terminateWorker() {
     if (worker) {
         worker.terminate();
+        callsOf.get(workerApi).end('the 3D engine was shut down');
         worker = null; workerApi = null; isInitialized = false; initPromise = null;
     }
 }
@@ -43,9 +50,9 @@ export async function waitForMvb() {
 // A WASM trap (memory access out of bounds, unreachable, ...) poisons the
 // Emscripten instance: every later call on the same worker fails or hangs, so
 // one bad geometry used to leave every visualizer of the session stuck on its
-// loading gif (web bug reports #135-137/#145). Detect fatal traps and restart
-// the worker so only the offending draw fails.
-const FATAL_WASM_ERROR = /memory access out of bounds|unreachable|index out of bounds|function signature mismatch|null function|RuntimeError|Aborted/i;
+// loading gif (web bug reports #135-137/#145). The worker names such an error
+// (engineTrap.js) and engineCalls.js has the worker replaced; the calls that were
+// waiting on it are rejected instead of pending for ever.
 
 // The options mvbWorker actually reads. Anything else used to be dropped without a
 // word (STL tolerances, an STP "include bobbin"), so a caller believed it had asked for
@@ -67,15 +74,7 @@ async function callMvb(method, args) {
         requireKnownOptions(method, args[args.length - 1]);
     }
     const api = await waitForMvb();
-    try {
-        return await api[method](...args);
-    } catch (e) {
-        if (FATAL_WASM_ERROR.test(String(e?.message ?? e))) {
-            console.error(`[MVB Runtime] ${method} crashed the WASM instance; restarting worker:`, e);
-            terminateWorker();
-        }
-        throw e;
-    }
+    return callsOf.get(api).run(method, () => api[method](...args));
 }
 
 // ── 3D STL builders ─────────────────────────────────────────────────────────
@@ -102,9 +101,7 @@ export async function buildCoreSTL(magnetic, opts = {}) {
 // The semi-shielded drum's magnetic-epoxy shell, as a separate product from the drum so a
 // viewer can render it translucent. Resolves to null for every other family.
 export async function buildCoreShellSTL(magnetic, opts = {}) {
-    requireKnownOptions('buildCoreShellSTL', opts);
-    const api = await waitForMvb();
-    return api.buildCoreShellSTL(magnetic, opts);
+    return callMvb('buildCoreShellSTL', [magnetic, opts]);
 }
 
 // Build one physical piece of the core from a CoreShape (with dimensions):
@@ -128,8 +125,7 @@ export async function buildTurnsSTL(magnetic, opts = {}) {
 // What the engine warned about during the last buildTurnsSTL (MKF's real-winding warnings,
 // MVB++'s collisions drawn as they are), once.
 export async function takeTurnsWarnings() {
-    const api = await waitForMvb();
-    return api.takeTurnsWarnings();
+    return callMvb('takeTurnsWarnings', []);
 }
 
 export async function buildFR4BoardSTL(magnetic, opts = {}) {

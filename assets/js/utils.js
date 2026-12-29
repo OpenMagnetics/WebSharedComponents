@@ -2,7 +2,7 @@ import * as Defaults from './defaults.js'
 import axios from "axios"
 import { recordExport } from './telemetry.js'
 import { formatInUnitSystem } from './units.js'
-import { waitForMkf } from './mkfRuntime.js'
+import { applyWindingPlacementSetting, waitForMkf } from './mkfRuntime.js'
 import * as MAS from '/WebSharedComponents/assets/ts/MAS.ts'
 const { ConnectionType, CoreType, MagneticCircuit, WiringTechnology } = MAS;
 
@@ -1382,6 +1382,7 @@ export async function checkAndFixMas(mas, mkf=null) {
             // The caller passes either a task-queue store or the engine itself.
             const engine = typeof mkf.masAutocomplete === 'function' ? await waitForMkf() : mkf;
             await engine.ready;
+            await applyWindingPlacementSetting(engine, mas.magnetic.coil);
             // `mas` may be the live store (WireInfo passes it on mount), so other code can change it while
             // the engine works. Each answer is written only if the field is still unset and the core is
             // still the one it was computed from: a bobbin the core advice installed in the meantime used

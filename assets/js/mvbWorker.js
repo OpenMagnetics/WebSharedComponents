@@ -1,6 +1,7 @@
 
 import * as Comlink from 'comlink';
 import { getVersionedWasmUrl } from '/src/stores/storeVersioning';
+import { engineError, fetchEngineScript } from './engineTrap.js';
 
 let _mvbpp = null;
 let _initPromise = null;
@@ -19,7 +20,7 @@ async function init() {
     if (_initPromise) return _initPromise;
     _initPromise = (async () => {
         try {
-            const code = await (await fetch(getVersionedWasmUrl(`${BASE}wasm/mvbpp.js`))).text();
+            const code = await fetchEngineScript(getVersionedWasmUrl(`${BASE}wasm/mvbpp.js`));
             const createMvbpp = new Function(code + '\nreturn createMvbpp;')();
             _mvbpp = await createMvbpp({
                 locateFile: (f) => getVersionedWasmUrl(`${BASE}wasm/${f}`),
@@ -146,9 +147,17 @@ function callDraw(name, fn, args, { quiet = false } = {}) {
         if (!quiet) {
             console.error(`[MVB Worker] ${name} failed:`, msg, 'raw:', e);
         }
-        const err = new Error(`[MVB] ${name}: ${msg}`);
+        const err = engineError(e, `[MVB] ${name}: ${msg}`);
         err.mvbMessage = msg;
         throw err;
+    }
+}
+
+function drawViewSvg(magnetic, plane, offset, widthPx) {
+    try {
+        return _mvbpp.drawView(JSON.stringify(magnetic), false, plane, offset, widthPx, 'svg');
+    } catch (e) {
+        throw engineError(e, `[MVB] drawView: ${decodeWasmException(_mvbpp, e)}`);
     }
 }
 
@@ -457,7 +466,7 @@ Comlink.expose({
         } catch (e) {
             const msg = decodeWasmException(_mvbpp, e);
             console.error('[MVB Worker] drawView[front] failed:', msg, 'raw:', e);
-            throw new Error('[MVB] drawDimensionedFrontView: ' + msg);
+            throw engineError(e, '[MVB] drawDimensionedFrontView: ' + msg);
         }
     },
 
@@ -468,7 +477,7 @@ Comlink.expose({
         } catch (e) {
             const msg = decodeWasmException(_mvbpp, e);
             console.error('[MVB Worker] drawView[top] failed:', msg, 'raw:', e);
-            throw new Error('[MVB] drawDimensionedTopView: ' + msg);
+            throw engineError(e, '[MVB] drawDimensionedTopView: ' + msg);
         }
     },
 
@@ -481,28 +490,28 @@ Comlink.expose({
         } catch (e) {
             const msg = decodeWasmException(_mvbpp, e);
             console.error('[MVB Worker] drawView[gapping] failed:', msg, 'raw:', e);
-            throw new Error('[MVB] drawCoreGappingTechnicalDrawing: ' + msg);
+            throw engineError(e, '[MVB] drawCoreGappingTechnicalDrawing: ' + msg);
         }
     },
 
     drawCoreProjection: async (magnetic, plane = 'XZ', _coreSeg = 32, widthPx = 800, _strokeWidth = 1.5, _strokeColor = '#000000') => {
         await init();
-        return _mvbpp.drawView(JSON.stringify(magnetic), false, plane, 0.0, widthPx, 'svg');
+        return drawViewSvg(magnetic, plane, 0.0, widthPx);
     },
 
     drawCoreCrossSection: async (magnetic, plane = 'XZ', sectionOffset = 0, _coreSeg = 32, widthPx = 800, _strokeWidth = 1.5, _strokeColor = '#000000') => {
         await init();
-        return _mvbpp.drawView(JSON.stringify(magnetic), false, plane, sectionOffset, widthPx, 'svg');
+        return drawViewSvg(magnetic, plane, sectionOffset, widthPx);
     },
 
     drawAssemblyProjection: async (magnetic, plane = 'XZ', _components = 7, _symmetryPlanes = 0, _wireSeg = 16, _coreSeg = 32, widthPx = 800, _strokeWidth = 1.5, _strokeColor = '#000000') => {
         await init();
-        return _mvbpp.drawView(JSON.stringify(magnetic), false, plane, 0.0, widthPx, 'svg');
+        return drawViewSvg(magnetic, plane, 0.0, widthPx);
     },
 
     drawAssemblyCrossSection: async (magnetic, plane = 'XZ', sectionOffset = 0, _components = 7, _symmetryPlanes = 0, _wireSeg = 16, _coreSeg = 32, widthPx = 800, _strokeWidth = 1.5, _strokeColor = '#000000') => {
         await init();
-        return _mvbpp.drawView(JSON.stringify(magnetic), false, plane, sectionOffset, widthPx, 'svg');
+        return drawViewSvg(magnetic, plane, sectionOffset, widthPx);
     },
 });
 

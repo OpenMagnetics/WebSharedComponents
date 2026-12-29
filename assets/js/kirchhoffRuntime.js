@@ -21,19 +21,35 @@
 import * as Comlink from 'comlink';
 import { windingNamesFromEngine } from './windingNames.js';
 import { createEngineErrorRegistry } from './engineErrorEnvelope.js';
+import { createEngineCalls, EngineCallEnd } from './engineCalls.js';
 
 let kh = null;
-let khProxy = null;
 let worker = null;
-let resolveReady;
-let ready = new Promise((resolve) => { resolveReady = resolve; });
+let calls = null;            // the calls of the current worker (engineCalls.js)
+let loading = null;          // the engine being loaded, if any
 let lastWasmJsUrl = null;
+// What waitForKirchhoff() hands out: settled by the load under way; replaced when that load is over and lost.
+let ready;
+let readyState;
+let resolveReady;
+let rejectReady;
+armReady();
 
-// Watchdog for the ngspice Simulated path. Some topologies (KH-side, tracked in ABTs) can make
-// the in-wasm ngspice run fail to converge and spin forever; because the Embind call is synchronous
-// in the worker, a hung run would block the worker for EVERY later call. On timeout we terminate the
-// worker (killing the hung run), re-init a fresh one, and surface a loud error — never a fake result.
-const KH_SIMULATE_WATCHDOG_MS = 90_000;
+function armReady() {
+    readyState = 'pending';
+    ready = new Promise((resolve, reject) => {
+        resolveReady = (value) => { readyState = 'resolved'; resolve(value); };
+        rejectReady = (error) => { readyState = 'rejected'; reject(error); };
+    });
+    ready.catch(() => {});   // nobody waiting for the engine is not an unhandled rejection
+}
+
+// How long one engine call may run. The in-wasm ngspice can fail to converge and spin forever, and it runs in more calls
+// than the Simulated button's (component_waveforms, the choke sims), so every call is held to it. On timeout the worker
+// is replaced and the call fails loudly, never with a fake result.
+const KH_CALL_WATCHDOG_MS = 90_000;
+// How long the engine may take to load, as MKF_INIT_WATCHDOG_MS (mkfRuntime.js).
+const KH_INIT_WATCHDOG_MS = 180_000;
 
 // Raw Kirchhoff::api surface (from KirchhoffApi.hpp / libKirchhoff.cpp) — forwarded verbatim.
 // The component-designer sims (simulate_cmc_*, simulate_dmc_*, verify_dmc_attenuation) keep their
@@ -419,8 +435,118 @@ function khCheckDutyCycles(topology, params) {
 
 export function buildKhConverterSpec(topology, params, point = null) {
     if (params.designRequirements) return params;   // already the KH envelope
+    const read = new Set(KH_NOT_DESIGN_INPUTS);
+    const watched = (object, prefix) => new Proxy(object, {
+        get(target, key) {
+            if (typeof key === 'string') read.add(prefix + key);
+            return target[key];
+        },
+    });
+    const points = params.operatingPoints || [];
+    const spec = khSpecFromWizard(topology,
+        watched({ ...params, operatingPoints: points.map((op) => watched(op, KH_POINT_PREFIX)) }, ''), point);
+    // An input nothing here reads would change nothing on the design while the page shows it (ABT #3847).
+    const unread = [[params, ''], [points[0] || {}, KH_POINT_PREFIX]].flatMap(([object, prefix]) => Object.keys(object)
+        .filter((key) => object[key] != null && !read.has(prefix + key)).map((key) => prefix + key));
+    if (unread.length > 0) {
+        throw new Error(`webKirchhoff: ${unread.join(', ')} of the ${topology} wizard would not reach the engine: `
+            + 'connect it in buildKhConverterSpec, or do not send it');
+    }
+    return spec;
+}
 
-    const op0 = (params.operatingPoints || [])[0] || {};
+const KH_POINT_PREFIX = 'operatingPoints.';
+// Sent along with the design, but not design inputs: how many periods to show or to settle, the name of the converter,
+// and the duty of each input voltage, which khCheckDutyCycles reads for the operating points.
+const KH_NOT_DESIGN_INPUTS = Object.freeze(['numberOfPeriods', 'numberOfSteadyStatePeriods', 'converterType', 'desiredDutyCycle']);
+
+// A value the wizard sends twice must be the same one both times: only one of them is used.
+function khCheckRepeated(name, repeated, used, topology) {
+    if (repeated == null || used == null) return;
+    const [one, other] = [khNominal(repeated), khNominal(used)];
+    if (Math.abs(one) !== Math.abs(other)) {
+        throw new Error(`webKirchhoff: the ${topology} wizard sends ${name} ${one} and ${other} for the same thing`);
+    }
+}
+
+function khBoolean(value, what, topology) {
+    if (typeof value !== 'boolean') {
+        throw new Error(`webKirchhoff: ${what} for ${topology} must be true or false, got ${JSON.stringify(value)}`);
+    }
+    return value;
+}
+
+const khTextSetting = (value) => String(value);
+// 180 degrees of phase shift is the whole half period: Kirchhoff takes the ratio.
+const khPhaseShiftRatio = (value, what, topology) => khFiniteNumber(value, what, topology) / 180;
+
+// topology -> [[wizard name, Kirchhoff config key, how its value is taken]] for the inputs one topology has.
+// The names of an operating point's own inputs start with KH_POINT_PREFIX.
+const KH_BRIDGE_SETTINGS = [
+    ['phaseShift', 'commandedDuty', khPhaseShiftRatio],
+    ['maximumPhaseShift', 'maximumPhaseShift', khPhaseShiftRatio],
+    ['seriesInductance', 'seriesInductance', khFiniteNumber],
+    ['useLeakageInductance', 'useLeakageInductance', khBoolean],
+];
+const KH_TOPOLOGY_SETTINGS = Object.freeze({
+    psfb: KH_BRIDGE_SETTINGS,
+    pshb: KH_BRIDGE_SETTINGS,
+    dab: [
+        ['seriesInductance', 'seriesInductance', khFiniteNumber],
+        ['useLeakageInductance', 'useLeakageInductance', khBoolean],
+        ['operatingPoints.modulationType', 'dabModulationType', khTextSetting],
+        ['operatingPoints.innerPhaseShift1', 'dabInnerPhaseShift1Deg', khFiniteNumber],
+        ['operatingPoints.innerPhaseShift2', 'dabInnerPhaseShift2Deg', khFiniteNumber],
+        ['operatingPoints.innerPhaseShift3', 'dabPhaseShiftDeg', khFiniteNumber],
+    ],
+    ahb: [
+        ['operatingPoints.dutyCycle', 'operatingDutyCycle', khFiniteNumber],
+        ['leakageInductance', 'leakageInductance', khFiniteNumber],
+        ['useLeakageInductance', 'useLeakageInductance', khBoolean],
+        ['outputInductance', 'outputInductance', khFiniteNumber],
+        ['dcBlockingCapacitance', 'dcBlockingCapacitance', khFiniteNumber],
+        ['outputCapacitance', 'outputCapacitance', khFiniteNumber],
+    ],
+    llc: [['integratedResonantInductor', 'integratedResonantInductor', khBoolean]],
+    cllc: [
+        ['integratedResonantInductor1', 'integratedResonantInductor1', khBoolean],
+        ['integratedResonantInductor2', 'integratedResonantInductor2', khBoolean],
+        ['resonantInductorRatio', 'resonantInductorRatio', khFiniteNumber],
+        ['resonantCapacitorRatio', 'resonantCapacitorRatio', khFiniteNumber],
+        ['bidirectional', 'bidirectional', khBoolean],
+        ['operatingPoints.powerFlow', 'powerFlowDirection', khTextSetting],
+    ],
+    src: [
+        ['useSynchronousRectifier', 'useSynchronousRectifier', khBoolean],
+        ['isolated', 'isolated', khBoolean],
+    ],
+    sepic: [
+        ['coupledInductor', 'coupledInductor', khBoolean],
+        ['couplingCoefficient', 'couplingCoefficient', khFiniteNumber],
+        ['synchronousRectifier', 'synchronousRectifier', khBoolean],
+    ],
+    weinberg: [
+        ['variant', 'variant', khTextSetting],
+        ['synchronousRectifier', 'synchronousRectifier', khBoolean],
+        ['couplingCoefficientInput', 'couplingCoefficientInput', khFiniteNumber],
+        ['couplingCoefficientMain', 'couplingCoefficientMain', khFiniteNumber],
+    ],
+    // samplingStrategy: without it Kirchhoff gives the inductor's current over the whole line cycle, at 50 Hz, and the
+    // core adviser finds nothing (web bug reports #173 and #174).
+    vienna: [
+        ['samplingStrategy', 'samplingStrategy', khTextSetting],
+        ['phaseCount', 'phaseCount', khFiniteNumber],
+        ['senseResistance', 'senseResistance', khFiniteNumber],
+        ['busCapacitance', 'busCapacitance', khFiniteNumber],
+        ['powerFactor', 'powerFactor', khFiniteNumber],
+        ['viennaVariant', 'viennaVariant', khTextSetting],
+        ['switchType', 'switchType', khTextSetting],
+        ['synchronousRectifier', 'synchronousRectifier', khBoolean],
+    ],
+});
+
+function khSpecFromWizard(topology, params, point) {
+    const op0 = params.operatingPoints[0] || {};
 
     // Output rails: buck family sends scalars in operatingPoints[0], the isolated families send
     // arrays, PFC sends top-level outputVoltage/outputPower, some wizards only carry
@@ -440,6 +566,10 @@ export function buildKhConverterSpec(topology, params, point = null) {
         amps = [params.outputCurrent != null ? params.outputCurrent
               : (params.outputPower != null && params.outputVoltage ? params.outputPower / params.outputVoltage : 0)];
     }
+
+    if (params.outputDcVoltage != null) khCheckRepeated('the output voltage', params.outputDcVoltage, volts[0], topology);
+    if (params.lowVoltageBusVoltage != null) khCheckRepeated('the output voltage', params.lowVoltageBusVoltage, volts[0], topology);
+    khCheckRepeated('the switching frequency', op0.switchingFrequency, params.switchingFrequency, topology);
 
     const { inputVoltage } = khResolveInputVoltage(topology, params);
 
@@ -565,6 +695,11 @@ export function buildKhConverterSpec(topology, params, point = null) {
         if (params.resonantFrequency != null) config.resonantFrequency = params.resonantFrequency;
     } else if (topology === 'cllc' && params.resonantFrequency != null) {
         dr.switchingFrequency = khDim(params.resonantFrequency);
+    } else if (topology === 'src') {
+        // It is driven at its resonance: the wizard sends that as the switching frequency too.
+        khCheckRepeated('the resonant frequency', params.resonantFrequency, dr.switchingFrequency, topology);
+    } else if (topology === 'clllc') {
+        khCheckRepeated('the resonant frequency', params.primaryResonantFrequency, dr.switchingFrequency, topology);
     }
     // CLLLC "I know the design" tank pins (ABT #1538): MAS clllcResonant.primarySeriesInductance /
     // primaryResonantCapacitance, which KH design_clllc reads from config (Lr2/Cr2 follow through N).
@@ -620,26 +755,11 @@ export function buildKhConverterSpec(topology, params, point = null) {
                 khFiniteNumber(params.minimumSwitchingFrequency, 'minimumSwitchingFrequency', topology);
         }
     }
-    // Vienna: KH reads these from `config` (Vienna.cpp cfg::get*(d.config, ...)). They were never
-    // forwarded, so the wizard's samplingStrategy was silently dropped and KH fell back to its own
-    // default of "fullLineCycle" -- which returns the boost-inductor excitation stamped at the LINE
-    // frequency (50 Hz) instead of peak-of-line at the switching frequency. The core adviser then
-    // sizes for 50 Hz and finds NOTHING: two users reported "no solution for simple PFC stage" on
-    // the same day (web bug reports #173 and #174). Measured on #174's own inputs: 0 cores at the
-    // 50 Hz it was handed, 5 cores at 20 kHz. The wizard's default was already 'peakOfLineOnly';
-    // it just never reached the engine.
-    if (topology === 'vienna') {
-        if (params.samplingStrategy != null) config.samplingStrategy = params.samplingStrategy;
-        if (params.phaseCount != null) config.phaseCount = params.phaseCount;
-        if (params.senseResistance != null) config.senseResistance = params.senseResistance;
-        if (params.busCapacitance != null) config.busCapacitance = params.busCapacitance;
-    }
-    // DAB: KH is SPS-only; `config.dabPhaseShiftDeg` is the outer inter-bridge shift D3 IN DEGREES,
-    // valid (0, 180) (SPEC §5 "DAB modulation") — the wizard's innerPhaseShift3 field is already in
-    // degrees, so it passes through directly. D1/D2 (EPS/DPS/TPS) stay unexposed engine-side; an
-    // out-of-range D3 gets KH's own clear throw, surfaced by the wizard's error banner.
-    if (topology === 'dab' && op0.innerPhaseShift3 != null) {
-        config.dabPhaseShiftDeg = op0.innerPhaseShift3;
+    // The inputs one topology has (KH_TOPOLOGY_SETTINGS). A value Kirchhoff cannot build (a DAB outer shift outside
+    // 0 to 180 degrees, a Vienna II) gets its own refusal, shown by the wizard.
+    for (const [name, key, take] of KH_TOPOLOGY_SETTINGS[topology] || []) {
+        const value = name.startsWith(KH_POINT_PREFIX) ? op0[name.slice(KH_POINT_PREFIX.length)] : params[name];
+        if (value != null) config[key] = take(value, name, topology);
     }
     // Steady-state periods, KH-native form: KH expresses the ngspice window as SECONDS via
     // config.tranStopTime (see web/src/topologies.js buildSpec — settle + shown periods over fsw).
@@ -921,28 +1041,16 @@ function khCheckPinnedDesign(topology, pins, point, diag, spec) {
     }
 }
 
-// process_converter, with the ngspice watchdog: on a non-converging deck the synchronous Embind run
-// would spin forever and block the worker for good. On timeout, kill+respawn the worker and surface
-// a loud, specific Exception — never a fabricated result.
+// process_converter; a simulation that ran out of time says what to do instead.
 async function khProcessConverter(workerProxy, topology, specJson, engine) {
-    if (engine !== 'ngspice') return await workerProxy.callMethod('process_converter', topology, specJson, engine);
-    let timer;
-    const watchdog = new Promise((resolve) => {
-        timer = setTimeout(() => resolve(
-            `Exception: webKirchhoff ngspice simulation for '${topology}' did not finish within ` +
-            `${Math.round(KH_SIMULATE_WATCHDOG_MS / 1000)}s and was aborted (likely a non-converging ` +
-            `deck at these parameters). The analytical result is available; try the Analytical button.`), KH_SIMULATE_WATCHDOG_MS);
-    });
-    const raw = await Promise.race([
-        workerProxy.callMethod('process_converter', topology, specJson, engine),
-        watchdog,
-    ]);
-    clearTimeout(timer);
-    if (typeof raw === 'string' && raw.startsWith('Exception: webKirchhoff ngspice simulation')) {
-        // The worker is still stuck in the hung Embind call — respawn it so later calls work.
-        reinitKirchhoffWorker();
+    try {
+        return await workerProxy.callMethod('process_converter', topology, specJson, engine);
+    } catch (error) {
+        if (engine !== 'ngspice' || error?.kind !== EngineCallEnd.TIMEOUT) throw error;
+        return `Exception: webKirchhoff ngspice simulation for '${topology}' did not finish within `
+            + `${Math.round(KH_CALL_WATCHDOG_MS / 1000)}s and was aborted (likely a non-converging `
+            + 'deck at these parameters). The analytical result is available; try the Analytical button.';
     }
-    return raw;
 }
 
 function khParse(raw, topology) {
@@ -1199,45 +1307,73 @@ async function legacyConverterCall(workerProxy, name, args) {
 }
 
 /**
- * Initialize webKirchhoff in a dedicated Web Worker (mirrors initWorker() in mkfRuntime.js).
+ * Load webKirchhoff in its own Web Worker, or return the one there is.
  * @param {string} wasmJsUrl - URL to libKirchhoff.js
- * @returns {Promise<Object>} the Kirchhoff proxy
+ * @returns {Promise<Object>} the Kirchhoff proxy; rejects when the engine cannot be loaded
  */
-export async function initKirchhoffWorker(wasmJsUrl) {
-    if (kh) {
-        return kh;
-    }
+export function initKirchhoffWorker(wasmJsUrl) {
+    if (kh) return Promise.resolve(kh);
+    if (loading) return loading;
     lastWasmJsUrl = wasmJsUrl;
+    if (readyState === 'rejected') armReady();
+    loading = loadKirchhoff(wasmJsUrl).then((loaded) => {
+        loading = null;
+        kh = loaded;
+        resolveReady(kh);
+        return kh;
+    }, (error) => {
+        loading = null;
+        console.error('[Kirchhoff] the engine could not be loaded:', error);
+        endWorker('the converter engine could not be loaded');
+        const reported = new Error(`The converter engine could not be loaded (${error?.message ?? error}). Check the connection and try again.`);
+        rejectReady(reported);
+        throw reported;
+    });
+    return loading;
+}
 
+async function loadKirchhoff(wasmJsUrl) {
     worker = new Worker(
         new URL('./kirchhoffWorker.js', import.meta.url),
         { type: 'module' }
     );
-
-    khProxy = Comlink.wrap(worker);
-
-    await khProxy.init(wasmJsUrl);
-    await khProxy.waitReady();
-
-    kh = createKirchhoffProxy(khProxy);
-    kh.ready = Promise.resolve();
-
-    resolveReady(kh);
-    return kh;
-}
-
-// Terminate a hung worker and stand a fresh one back up (best-effort, fire-and-forget). Returns a
-// promise that resolves when the new worker is ready; callers that just need the OLD call to stop
-// blocking can ignore it — the next waitForKirchhoff() awaits the re-armed `ready`.
-async function reinitKirchhoffWorker() {
-    terminateKirchhoffWorker();
-    if (lastWasmJsUrl) {
-        try { await initKirchhoffWorker(lastWasmJsUrl); } catch (_) { /* next call retries */ }
+    const khProxy = Comlink.wrap(worker);
+    calls = createEngineCalls({ engineName: 'webKirchhoff', budgetMs: KH_CALL_WATCHDOG_MS, onBroken: reinitKirchhoffWorker });
+    let timer;
+    const tooLong = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`it did not finish loading within ${Math.round(KH_INIT_WATCHDOG_MS / 1000)}s`)), KH_INIT_WATCHDOG_MS);
+    });
+    // A worker whose own script cannot be fetched never answers.
+    const noWorker = new Promise((_, reject) => { worker.onerror = (event) => reject(new Error(event?.message || 'its worker did not start')); });
+    try {
+        await Promise.race([khProxy.init(wasmJsUrl), tooLong, noWorker]);
+    } finally {
+        clearTimeout(timer);
+        if (worker) worker.onerror = null;
     }
+    const loaded = createKirchhoffProxy(khProxy, calls);
+    loaded.ready = Promise.resolve();
+    return loaded;
 }
 
-/** Wait for webKirchhoff to be ready. Resolves to the proxy. */
+function endWorker(reason) {
+    if (!worker) return;
+    worker.terminate();
+    calls.end(reason);
+    worker = null;
+    calls = null;
+    kh = null;
+}
+
+// Stands a new worker up in place of one that is stuck or crashed. waitForKirchhoff() hands out the outcome.
+function reinitKirchhoffWorker() {
+    terminateKirchhoffWorker();
+    initKirchhoffWorker(lastWasmJsUrl).catch(() => {});   // logged, and `ready` carries it
+}
+
+/** Wait for webKirchhoff to be ready. Resolves to the proxy. After a failed load, asking again loads it again. */
 export function waitForKirchhoff() {
+    if (readyState === 'rejected') initKirchhoffWorker(lastWasmJsUrl).catch(() => {});
     return ready;
 }
 
@@ -1248,13 +1384,8 @@ export function getKirchhoff() {
 
 /** Terminate the Kirchhoff worker (cleanup). Re-arms `ready` like mkfRuntime.terminateWorker(). */
 export function terminateKirchhoffWorker() {
-    if (worker) {
-        worker.terminate();
-        worker = null;
-        khProxy = null;
-        kh = null;
-        ready = new Promise((resolve) => { resolveReady = resolve; });
-    }
+    endWorker('the converter engine was shut down');
+    if (readyState !== 'pending') armReady();
 }
 
 // Kirchhoff reports a refusal as one JSON envelope (src/ApiError.hpp); engineErrorEnvelope.js turns it into the legacy
@@ -1271,9 +1402,10 @@ export function khEngineErrorFor(messageOrError) {
     return khEngineErrors.errorFor(messageOrError);
 }
 
-function createKirchhoffProxy(rawWorkerProxy) {
+function createKirchhoffProxy(rawWorkerProxy, workerCalls) {
     const workerProxy = {
-        callMethod: async (...args) => khEngineErrors.toLegacyResult(await rawWorkerProxy.callMethod(...args)),
+        callMethod: async (name, ...args) => khEngineErrors.toLegacyResult(
+            await workerCalls.run(name, () => rawWorkerProxy.callMethod(name, ...args))),
     };
     return new Proxy({}, {
         get(target, prop) {
