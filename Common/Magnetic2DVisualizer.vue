@@ -2,7 +2,7 @@
 // Warnings and errors go to the host's log when it has one (notices.js).
 import { reportNotice, noticesShownInline } from '../assets/js/notices.js'
 import { describeFailure } from '../assets/js/noticeText.js'
-import { waitForMkf, updateEngineSettings } from '../assets/js/mkfRuntime.js';
+import { waitForMkf, updateEngineSettings, MkfCallAbortedError } from '../assets/js/mkfRuntime.js';
 import { sanitizeSvg } from '../assets/js/sanitize.js';
 
 // Constants
@@ -218,6 +218,7 @@ export default {
             // null, or { checkWarning } of the call that was held back.
             pendingModelChange: null,
             errorMessage: "",
+            redrawnAfterRestart: false,
             // Why the temperature plot failed, shown in the plot area whether or not the host logs
             // notices itself: { message, code, detail } of describeFailure, or null.
             temperatureError: null,
@@ -519,6 +520,7 @@ export default {
             this.fitDrawing();
 
             this.errorMessage = "";
+            this.redrawnAfterRestart = false;
             this.posting = false;
             this.$emit("imageDrawn");
         },
@@ -574,16 +576,35 @@ export default {
                 .getElementById('om-winding-fit-failure');
             return description == null ? "" : description.textContent;
         },
-        handlePlotError(message) {
+        /** `error`: what the engine call rejected with, when it did; the parents tell a stopped engine from a refusal by it. */
+        handlePlotError(message, error = null) {
             this.posting = false;
             this.fitWarning = "";
             if (message) {
                 this.errorMessage = message;
             }
-            this.$emit("errorInImage", message);
+            this.$emit("errorInImage", message, error);
             this.lastSimulatedInputs = "";
             this.lastSimulatedMagnetics = "";
             this.lastForceUpdate = 0;
+            this.redrawAfterRestart(error);
+        },
+        /**
+         * The engine was restarted under this drawing by another call that hung: it says nothing about the coil, so the
+         * drawing is asked for once more when the engine is back. A drawing that itself ran out of time is not (ABT #4322).
+         */
+        async redrawAfterRestart(error) {
+            if (!(error instanceof MkfCallAbortedError) || error.kind !== 'restarted' || this.redrawnAfterRestart) return;
+            this.redrawnAfterRestart = true;
+            try {
+                await waitForMkf();
+            } catch (restartError) {
+                console.error('[Magnetic2DVisualizer] the engine did not come back:', restartError);
+                return;
+            }
+            if (!this.isMounted) return;
+            this.tryingToPlot = false;
+            this.handleModelChange(false);
         },
         clearPlotViews() {
             if (!this.isMounted) {
@@ -641,7 +662,7 @@ export default {
                     : await mkf.plot_turns(magneticJson);
                 this.processSvgResult(result);
             } catch (error) {
-                this.handlePlotError(error?.message ?? String(error));
+                this.handlePlotError(error?.message ?? String(error), error);
             }
         },
         // Connection face (YZ): the projection where the terminal leads are seen end-on,
@@ -666,7 +687,7 @@ export default {
                 const result = await mkf.plot_magnetic(JSON.stringify(this.modelValue.magnetic), 'YZ');
                 this.processSvgResult(result);
             } catch (error) {
-                this.handlePlotError(error?.message ?? String(error));
+                this.handlePlotError(error?.message ?? String(error), error);
             }
         },
         async calculateMagneticFieldPlot() {
@@ -966,7 +987,7 @@ export default {
                 const result = await mkf.plot_core_flux_density(JSON.stringify(this.modelValue.magnetic), JSON.stringify(operatingPoint), view);
                 this.processSvgResult(result);
             } catch (error) {
-                this.handlePlotError(error?.message ?? String(error));
+                this.handlePlotError(error?.message ?? String(error), error);
             }
         },
         // Placeholder for turns colored by winding - TBD in WASM
