@@ -522,6 +522,11 @@ export async function applyRealWindingGeometrySetting(mkf, useRealWindingGeometr
  * @param {Object} mkf - the MKF instance/proxy
  * @param {Object|null} coil - the design's coil
  */
+/** The settings JSON the engine last took, or null: what a result depends on besides its own arguments. */
+export function currentEngineSettings() {
+    return lastSettingsJson;
+}
+
 export async function applyWindingPlacementSetting(mkf, coil) {
     if (!coil?.functionalDescription?.some((winding) => winding.windingWindow > 0)) return;
     if (lastSettingsJson != null && JSON.parse(lastSettingsJson).corePerColumnWindingWindows === true) return;
