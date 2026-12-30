@@ -1,6 +1,6 @@
 {
  "source": {
-  "mas": "3ec10d2a43c7894ca69442c37a0927daee4bf14b",
+  "mas": "4400e097d1c4b0fe35031b825fb9725753b0f12e",
   "peas": "49266a5b85738927959fcd782bda7a31ee6dd010"
  },
  "schemas": [
@@ -6460,6 +6460,31 @@
        ]
       }
      }
+    },
+    "volumetricLossesTestCore": {
+     "description": "Ring core the volumetric losses were measured on, as stated by the manufacturer. Its own eddy current loss is included in the loss data. Dimensions in metres.",
+     "title": "volumetricLossesTestCore",
+     "type": "object",
+     "properties": {
+      "outerDiameter": {
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "innerDiameter": {
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "height": {
+       "type": "number",
+       "exclusiveMinimum": 0
+      }
+     },
+     "required": [
+      "outerDiameter",
+      "innerDiameter",
+      "height"
+     ],
+     "additionalProperties": false
     },
     "recommendations": {
      "description": "Manufacturer recommended operating conditions for this material",
